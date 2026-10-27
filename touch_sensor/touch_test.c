@@ -2,6 +2,7 @@
 #include "pico/stdlib.h"
 
 #define PIN_TOUCH 27
+#define DEBOUNCE_MS 20
 
 int main(void)
 {

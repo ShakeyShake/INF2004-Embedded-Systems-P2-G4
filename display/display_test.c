@@ -5,10 +5,10 @@
 #include "hardware/spi.h"
 #include "pico/stdlib.h"
 
-#define PIN_SCK  6
-#define PIN_MOSI 7
-#define PIN_RESET 2
-#define PIN_DC 3
+#define PIN_SCK    6
+#define PIN_MOSI   7
+#define PIN_RESET 19
+#define PIN_DC    28
 
 #define SCREEN_WIDTH  240
 #define SCREEN_HEIGHT 240

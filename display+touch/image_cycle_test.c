@@ -6,13 +6,13 @@
 #include "pico/stdlib.h"
 #include "chiikawa_images.h"
 
-#define PIN_SCK    6
-#define PIN_MOSI   7
-#define PIN_RESET  2
-#define PIN_DC     3
-#define PIN_TOUCH 27
+#define PIN_SCK     6
+#define PIN_MOSI    7
+#define PIN_RESET  19
+#define PIN_DC     28
+#define PIN_TOUCH  27
 
-#define DEBOUNCE_MS 30
+#define DEBOUNCE_MS 20
 #define SPI_BAUD_HZ 1000000
 
 static void write_command(uint8_t value)
