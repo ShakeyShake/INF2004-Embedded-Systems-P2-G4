@@ -1,0 +1,117 @@
+#ifndef LOCKINA_CONFIG_H
+#define LOCKINA_CONFIG_H
+
+/* Single source of pins and tunables for the LOCKINA integration base.
+ * Pins follow the Week 6 design review, Section 2. Anything marked
+ * TODO(confirm) is not verified on hardware; boot prints a warning.
+ * Angles are in tenths of a degree (ddeg), times in us or ms, all integer.
+ */
+
+/* ---- XIAO link: UART0, 115200 8N1 ---------------------------------- */
+#define LINK_UART_INDEX          0
+#define LINK_TX_PIN              16U   /* -> XIAO D7 (GPIO44) */
+#define LINK_RX_PIN              17U   /* <- XIAO D6 (GPIO43) */
+#define LINK_BAUD                115200U
+#define LINK_RX_RING_BYTES       512U  /* Week 6 Section 4 */
+#define LINK_TX_RING_BYTES       256U
+
+/* ---- mmWave radar LD2450: UART1, 256000 8N1 ------------------------- */
+#define RADAR_UART_INDEX         1
+#define RADAR_TX_PIN             4U    /* -> radar RX; kept as input */
+#define RADAR_RX_PIN             5U    /* <- radar TX */
+#define RADAR_BAUD               256000U
+#define RADAR_RX_RING_BYTES      1024U /* Week 6 Section 4 */
+#define RADAR_FAULT_MS           3000U /* no valid frame -> RADAR_FAULT */
+
+/* ---- ST7789 240x240: SPI0, mode 3, no CS ---------------------------- */
+#define DISPLAY_SCK_PIN          6U
+#define DISPLAY_MOSI_PIN         7U
+#define DISPLAY_RES_PIN          19U
+#define DISPLAY_DC_PIN           28U   /* VBAT-sense jumper must be open */
+#define DISPLAY_WIDTH            240U
+#define DISPLAY_HEIGHT           240U
+#define DISPLAY_STRIP_ROWS       20U
+/* TODO(confirm): highest stable SPI clock, measured in self-test S1.
+ * Jia Shin's test used 1 MHz. 31.25 MHz is clk_sys / 4 at 125 MHz.
+ */
+#define DISPLAY_SPI_HZ           31250000U
+
+/* ---- TTP223 touch: active high, 3V3 only ---------------------------- */
+#define TOUCH_PIN                27U
+#define TOUCH_ACTIVE_HIGH        1
+
+/* ---- Buttons A / B (onboard): active low, pull-ups ------------------ */
+#define BUTTON_A_PIN             20U
+#define BUTTON_B_PIN             21U
+#define INPUT_DEBOUNCE_US        20000U /* Section 6.2 */
+
+/* ---- GR10-30 gesture: I2C1 ----------------------------------------- */
+#define GESTURE_I2C_INDEX        1
+#define GESTURE_SDA              2U
+#define GESTURE_SCL              3U
+#define GESTURE_INT              0U
+#define GESTURE_I2C_HZ           100000U
+#define GESTURE_I2C_TIMEOUT_US   2000U  /* keeps one poll under 5 ms */
+#define GESTURE_POLL_MS          100U
+/* TODO(confirm) A11: INT polarity. Self-test S5 prints the pin level. */
+#define GESTURE_INT_ACTIVE_LOW   1
+
+/* ---- Buzzer and RGB LEDs (onboard) ---------------------------------- */
+#define BUZZER_PIN               22U   /* board mute switch must be off */
+#define RGB_LED_PIN              18U
+#define RGB_LED_COUNT            2U
+#define RGB_LED_BRIGHTNESS       32U   /* 0..255 scale on every colour */
+
+/* ---- Servos (SG90 pan-tilt gimbal) ---------------------------------- */
+/* TODO(confirm): Week 6 lists one servo on GP12; Olivia Lam's test uses
+ * GP14 and GP15. Self-test S7 identifies which pin drives which axis
+ * and prints the values to put here.
+ */
+#define SERVO_PAN_PIN            14U
+#define SERVO_TILT_PIN           15U
+#define SERVO_PAN_CENTRE_US      1500
+#define SERVO_PAN_US_PER_DEG     11
+#define SERVO_PAN_SIGN           1     /* +1 or -1: positive ddeg = left */
+#define SERVO_TILT_CENTRE_US     1500
+#define SERVO_TILT_US_PER_DEG    11
+#define SERVO_TILT_SIGN          1
+#define SERVO_PAN_LIMIT_DDEG     450   /* NFR16: +/-45 deg from centre */
+/* TODO(confirm): tilt range on the gimbal, kept small until checked. */
+#define SERVO_TILT_LIMIT_DDEG    200
+#define SERVO_TILT_HOLD_DDEG     0     /* fixed tilt in the demo */
+#define SERVO_MAX_DEG_PER_S      60
+#define SERVO_STEP_MS            20U
+#define SERVO_PULSE_MIN_US       500   /* absolute SG90 limits */
+#define SERVO_PULSE_MAX_US       2500
+
+/* ---- Logic-analyser markers ---------------------------------------- */
+#define MARKER_A_PIN             1U
+#define MARKER_B_PIN             26U
+
+/* ---- Core ---------------------------------------------------------- */
+#define EVENT_QUEUE_SLOTS        16U   /* mirrors CTRL_MBF 16 x 24 B */
+#define WATCHDOG_TIMEOUT_MS      4000U
+#define HEALTH_CHECKIN_US        1000000U
+#define LOOP_BUDGET_US           5000U /* main loop never blocks longer */
+
+/* ---- Base demo: tracking -------------------------------------------- */
+#define MIN_RANGE_MM             300   /* ignore the gimbal head itself */
+#define MAX_RANGE_MM             2500
+#define SPEED_MIN_CM_S           5
+#define TRACK_PERIOD_MS          2000U
+#define TRACK_MIN_SAMPLES        3U
+#define TRACK_DEADBAND_DDEG      80    /* 8 deg */
+#define SETTLE_MS                600U  /* self-motion blanking after a move */
+#define RETURN_CENTRE_MS         10000U
+#define RETURN_CENTRE_ENABLED    1
+/* TODO(confirm): radar mounting relative to the pan axis. */
+#define RADAR_TO_PAN_OFFSET_DDEG 0
+#define RADAR_TO_PAN_SIGN        1
+#define GESTURE_NUDGE_DDEG       100
+#define GESTURE_PAUSE_MS         5000U
+
+/* ---- Base demo: capture --------------------------------------------- */
+#define CAPTURE_SETTLE_WAIT_MS   1500U
+#define CAPTURE_TIMEOUT_MS       8000U  /* after the last retry */
+
+#endif
