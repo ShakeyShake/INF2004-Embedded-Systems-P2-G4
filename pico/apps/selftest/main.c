@@ -248,6 +248,9 @@ static void print_menu(void)
     }
     puts("  status  module counters    stop  abort the running test");
     puts("  trim N  move the pan centre by N us (-50..50) and hold it");
+    puts("  pan N   turn pan to N degrees from centre (-45..45)");
+    puts("  tilt N  step the tilt hold pulse by N us (-50..50, lower = up)");
+    puts("  limp    stop the pulses to both servos");
     printf("Servo session: pan GP%u sign %+d%s; tilt GP%u %s\n",
            st_session.pan_pin, (int)st_session.pan_cal.sign,
            st_session.pan_known ? "" : " (not identified, run s7)",
@@ -304,6 +307,59 @@ static void trim_pan(const char *arg)
            " in lockina_config.h when it faces the user)\n", centre, centre);
 }
 
+/* "pan N": turn pan to N whole degrees from the calibrated centre, at
+ * the normal ramp speed, clamped to the pan limit.
+ */
+static void move_pan(const char *arg)
+{
+    char *end = NULL;
+    long degrees = strtol(arg, &end, 10);
+
+    if ((end == arg) || (degrees < -45) || (degrees > 45)) {
+        puts("pan: give whole degrees from -45 to 45, e.g. 'pan 10'.");
+        return;
+    }
+    if (!st_session.pan_known) {
+        puts("pan: pan servo not identified yet (run s7).");
+        return;
+    }
+    if (!servo_attached(SERVO_PAN)) {
+        servo_attach(SERVO_PAN, st_session.pan_pin, &st_session.pan_cal);
+    }
+    servo_set_target(SERVO_PAN, (int32_t)degrees * 10);
+    printf("PAN target %ld deg from centre %" PRId32 " us\n", degrees,
+           st_session.pan_cal.centre_us);
+}
+
+/* "tilt N": manual tilt positioning, even while tilt is disabled for the
+ * tests. Moves the tilt hold position by N us (at most 50 per step,
+ * 1200-1800 us) and holds it. On this servo a lower pulse tilts up.
+ */
+static int32_t tilt_us = SERVO_TILT_CENTRE_US;
+
+static void step_tilt(const char *arg)
+{
+    char *end = NULL;
+    long delta = strtol(arg, &end, 10);
+
+    if ((end == arg) || (delta < -50) || (delta > 50)) {
+        puts("tilt: give a step from -50 to 50 us, e.g. 'tilt -20' (up).");
+        return;
+    }
+    int32_t next = tilt_us + (int32_t)delta;
+    if ((next < 1200) || (next > 1800)) {
+        puts("tilt: would leave 1200-1800 us; not moved.");
+        return;
+    }
+    tilt_us = next;
+    servo_cal_t cal = servo_default_cal(SERVO_TILT);
+    cal.centre_us = tilt_us;
+    cal.limit_ddeg = 0;  /* hold exactly this pulse */
+    servo_attach(SERVO_TILT, SERVO_TILT_PIN, &cal);
+    printf("TILT hold_us=%" PRId32 " (lower = up). Type 'limp' if it "
+           "buzzes.\n", tilt_us);
+}
+
 static void start_test(const st_test_t *test, uint64_t now)
 {
     printf("\n=== %s: %s ===\n", test->id, test->title);
@@ -351,6 +407,20 @@ static void handle_line(const char *text_line, uint64_t now)
     }
     if (strncmp(text_line, "trim ", 5U) == 0) {
         trim_pan(text_line + 5);
+        return;
+    }
+    if (strncmp(text_line, "pan ", 4U) == 0) {
+        move_pan(text_line + 4);
+        return;
+    }
+    if (strncmp(text_line, "tilt ", 5U) == 0) {
+        step_tilt(text_line + 5);
+        return;
+    }
+    if (st_line_is(text_line, "limp")) {
+        servo_detach(SERVO_PAN);
+        servo_detach(SERVO_TILT);
+        puts("LIMP: pulses stopped on pan and tilt.");
         return;
     }
     for (unsigned int i = 0U; i < TEST_COUNT; ++i) {
