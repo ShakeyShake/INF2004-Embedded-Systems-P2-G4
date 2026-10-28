@@ -1,0 +1,38 @@
+#ifndef LINK_H
+#define LINK_H
+
+/* Pico side of the XIAO link (link_task in Week 6 Section 3).
+ * UART0 RX ISR copies bytes into a 512-byte ring; link_poll feeds them
+ * to shared/lockina_link and drains a TX ring into the UART FIFO, so
+ * nothing here ever waits for the XIAO.
+ *
+ * Posts EV_LINK_UP / EV_LINK_DOWN / EV_LINK_HELLO, EV_CAPTURE_DONE,
+ * EV_CAPTURE_FAILED and EV_MOTION_ACKED.
+ */
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "lockina_link.h"
+
+typedef struct {
+    uint32_t rx_bytes;
+    uint32_t rx_overflow;     /* RX ring full in the ISR */
+    uint32_t tx_overflow;     /* TX ring full: frame dropped */
+    uint32_t bad_crc;
+    uint32_t bad_len;
+    uint32_t skipped_bytes;   /* boot text and noise */
+    ll_stats_t ll;
+} link_stats_t;
+
+void link_init(void);
+void link_poll(uint64_t now_us);
+bool link_up(void);
+bool link_send_motion(bool start);
+/* Sends CAPTURE_REQ with a fresh request ID. Returns 0 if it could not
+ * be queued, else the request ID (1..255).
+ */
+uint8_t link_request_capture(void);
+link_stats_t link_stats(void);
+void link_reset_stats(void);
+
+#endif

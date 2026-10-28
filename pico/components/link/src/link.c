@@ -1,0 +1,174 @@
+#include <string.h>
+#include "hardware/gpio.h"
+#include "hardware/irq.h"
+#include "hardware/uart.h"
+#include "event_queue.h"
+#include "health.h"
+#include "link.h"
+#include "lockina_config.h"
+#include "ring_buffer.h"
+
+#define LINK_UART       ((LINK_UART_INDEX == 0) ? uart0 : uart1)
+#define LINK_IRQ        ((LINK_UART_INDEX == 0) ? UART0_IRQ : UART1_IRQ)
+#define DRAIN_PER_POLL  128U
+
+static uint8_t rx_storage[LINK_RX_RING_BYTES];
+static uint8_t tx_storage[LINK_TX_RING_BYTES];
+static ring_buffer_t rx_ring;
+static ring_buffer_t tx_ring;
+static ll_link_t ll;
+static uint32_t tx_overflow;
+static uint32_t rx_bytes;
+static bool was_up;
+static uint8_t next_req_id = 1U;
+static int health_id = -1;
+
+static void link_isr(void)
+{
+    while (uart_is_readable(LINK_UART)) {
+        (void)ring_put(&rx_ring, (uint8_t)uart_get_hw(LINK_UART)->dr);
+    }
+}
+
+/* ll write callback: queue the whole frame or drop it, never wait. */
+static void on_write(void *ctx, const uint8_t *data, size_t length)
+{
+    (void)ctx;
+    if (ring_free(&tx_ring) < length) {
+        ++tx_overflow;
+        return;
+    }
+    for (size_t index = 0U; index < length; ++index) {
+        (void)ring_put(&tx_ring, data[index]);
+    }
+}
+
+static void on_deliver(void *ctx, const ll_frame_t *frame)
+{
+    (void)ctx;
+    switch (frame->type) {
+    case LL_HELLO:
+        (void)events_post_simple(EV_LINK_HELLO, frame->payload[1],
+                                 frame->payload[0], 0, ll.now_us);
+        break;
+    case LL_CAPTURE_DONE:
+        (void)events_post_simple(EV_CAPTURE_DONE, frame->req_id,
+                                 frame->payload[0],
+                                 (int32_t)ll_get_u32(&frame->payload[1]),
+                                 ll.now_us);
+        break;
+    default:
+        break;
+    }
+}
+
+static void on_acked(void *ctx, uint8_t type, uint8_t req_id,
+                     uint32_t rtt_us)
+{
+    (void)ctx;
+    (void)req_id;
+    if (type == LL_MOTION) {
+        (void)events_post_simple(EV_MOTION_ACKED, 0U, (int32_t)rtt_us, 0,
+                                 ll.now_us);
+    }
+}
+
+static void on_gave_up(void *ctx, uint8_t type, uint8_t req_id)
+{
+    (void)ctx;
+    if (type == LL_CAPTURE_REQ) {
+        (void)events_post_simple(EV_CAPTURE_FAILED, req_id, 0, 0, ll.now_us);
+    }
+}
+
+void link_init(void)
+{
+    (void)ring_init(&rx_ring, rx_storage, sizeof(rx_storage));
+    (void)ring_init(&tx_ring, tx_storage, sizeof(tx_storage));
+    const ll_callbacks_t cb = {on_write, on_deliver, on_acked, on_gave_up,
+                               NULL};
+    ll_link_init(&ll, LL_ROLE_PICO, &cb);
+    (void)uart_init(LINK_UART, LINK_BAUD);
+    uart_set_hw_flow(LINK_UART, false, false);
+    uart_set_format(LINK_UART, 8U, 1U, UART_PARITY_NONE);
+    uart_set_fifo_enabled(LINK_UART, true);
+    gpio_set_function(LINK_TX_PIN, GPIO_FUNC_UART);
+    gpio_set_function(LINK_RX_PIN, GPIO_FUNC_UART);
+    irq_set_exclusive_handler(LINK_IRQ, link_isr);
+    irq_set_enabled(LINK_IRQ, true);
+    uart_set_irq_enables(LINK_UART, true, false);
+    health_id = health_register("link");
+}
+
+void link_poll(uint64_t now_us)
+{
+    uint8_t chunk[DRAIN_PER_POLL];
+    size_t count = 0U;
+
+    while ((count < sizeof(chunk)) && ring_get(&rx_ring, &chunk[count])) {
+        ++count;
+    }
+    rx_bytes += (uint32_t)count;
+    if (count > 0U) {
+        ll_link_rx(&ll, chunk, count, now_us);
+    }
+    ll_link_poll(&ll, now_us);
+
+    uint8_t byte;
+    while (uart_is_writable(LINK_UART) && ring_get(&tx_ring, &byte)) {
+        uart_get_hw(LINK_UART)->dr = byte;
+    }
+
+    bool up = ll_link_is_up(&ll);
+    if (up != was_up) {
+        (void)events_post_simple(up ? EV_LINK_UP : EV_LINK_DOWN, 0U, 0, 0,
+                                 now_us);
+        was_up = up;
+    }
+    health_checkin(health_id, now_us);
+}
+
+bool link_up(void)
+{
+    return ll_link_is_up(&ll);
+}
+
+bool link_send_motion(bool start)
+{
+    const uint8_t payload = start ? 1U : 0U;
+    return ll_link_send(&ll, LL_MOTION, 0U, &payload, 1U);
+}
+
+uint8_t link_request_capture(void)
+{
+    uint8_t req = next_req_id;
+    if (!ll_link_send(&ll, LL_CAPTURE_REQ, req, NULL, 0U)) {
+        return 0U;
+    }
+    next_req_id = (uint8_t)((next_req_id == 255U) ? 1U : next_req_id + 1U);
+    return req;
+}
+
+link_stats_t link_stats(void)
+{
+    link_stats_t stats;
+    stats.rx_bytes = rx_bytes;
+    stats.rx_overflow = rx_ring.overflow;
+    stats.tx_overflow = tx_overflow;
+    stats.bad_crc = ll.dec.bad_crc;
+    stats.bad_len = ll.dec.bad_len;
+    stats.skipped_bytes = ll.dec.skipped_bytes;
+    stats.ll = ll.stats;
+    return stats;
+}
+
+void link_reset_stats(void)
+{
+    rx_bytes = 0U;
+    rx_ring.overflow = 0U;
+    tx_overflow = 0U;
+    ll.dec.bad_crc = 0U;
+    ll.dec.bad_len = 0U;
+    ll.dec.skipped_bytes = 0U;
+    memset(&ll.stats, 0, sizeof(ll.stats));
+}
