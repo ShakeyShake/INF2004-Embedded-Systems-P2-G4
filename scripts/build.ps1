@@ -2,10 +2,11 @@ param(
     [string]$SdkRoot = 'C:\Program Files\Raspberry Pi\Pico SDK v1.5.1',
     [ValidateSet('maker', 'main')][string]$Wiring = 'main',
     [ValidateSet('pico', 'pico_w')][string]$Board = 'pico_w',
-    [ValidateSet('gesture', 'mmwave')][string]$Test = 'gesture'
+    [ValidateSet('gesture', 'mmwave', 'selftest', 'base')][string]$Test = 'gesture'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
+$sourceDir = Join-Path $projectRoot 'pico'
 $cmake = Join-Path $SdkRoot 'cmake\bin\cmake.exe'
 $ninja = Join-Path $SdkRoot 'ninja\ninja.exe'
 $compilerBin = Join-Path $SdkRoot 'gcc-arm-none-eabi\bin'
@@ -21,6 +22,13 @@ try {
     $buildDir = Join-Path $projectRoot "build-$Wiring"
     if ($Test -eq 'mmwave') { $buildDir = Join-Path $projectRoot 'build-mmwave' }
     $target = "lockina_${Test}_test"
+    # Integration firmware shares one build folder; wiring is fixed in
+    # pico/include/lockina_config.h, so -Wiring does not apply.
+    if ($Test -eq 'selftest') { $target = 'lockina_selftest' }
+    if ($Test -eq 'base') { $target = 'lockina_base_demo' }
+    if (($Test -eq 'selftest') -or ($Test -eq 'base')) {
+        $buildDir = Join-Path $projectRoot 'build-integration'
+    }
     # CMake caches contain absolute paths. Refresh after moving/renaming
     # the project so existing build folders remain usable (CMake >= 3.24).
     $configureOptions = @()
@@ -38,7 +46,7 @@ try {
     }
     if ($Wiring -eq 'maker') { $bus = 0; $sda = 0; $scl = 1; $irq = -1 }
     else { $bus = 1; $sda = 2; $scl = 3; $irq = 0 }
-    & $cmake @configureOptions -S $projectRoot -B $buildDir -G Ninja `
+    & $cmake @configureOptions -S $sourceDir -B $buildDir -G Ninja `
         "-DPICO_SDK_PATH=$sdkPath" "-DCMAKE_MAKE_PROGRAM=$ninja" `
         "-DPICO_BOARD=$Board" '-DCMAKE_BUILD_TYPE=Debug' `
         "-DGESTURE_I2C_BUS=$bus" "-DGESTURE_SDA_PIN=$sda" `
