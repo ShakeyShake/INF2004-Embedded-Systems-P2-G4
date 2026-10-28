@@ -54,13 +54,17 @@
 #define GESTURE_I2C_HZ           100000U
 #define GESTURE_I2C_TIMEOUT_US   2000U  /* keeps one poll under 5 ms */
 #define GESTURE_POLL_MS          100U
-/* TODO(confirm) A11: INT polarity. Self-test S5 prints the pin level. */
+/* A11 settled by S5 on 2026-10-28: INT idles high and pulses low. */
 #define GESTURE_INT_ACTIVE_LOW   1
-/* TODO(confirm): the sensor stands upright facing the user, so its axes
- * may be rotated. 0 = as reported, 1 = 90 deg (UP/DOWN mean left/right).
- * Self-test S5 measures it.
+/* The sensor stands upright on its edge facing the user, so its axes are
+ * turned and mirrored. Sensor bit reported for each hand movement as the
+ * user sees it. S5 measured left->right and top->bottom; the other two
+ * are the opposites and are not yet measured.
  */
-#define GESTURE_ROTATE_90        0
+#define GESTURE_USER_LEFT_TO_RIGHT  GR10_DOWN
+#define GESTURE_USER_RIGHT_TO_LEFT  GR10_UP     /* TODO(confirm) */
+#define GESTURE_USER_TOP_TO_BOTTOM  GR10_RIGHT
+#define GESTURE_USER_BOTTOM_TO_TOP  GR10_LEFT   /* TODO(confirm) */
 
 /* ---- Buzzer and RGB LEDs (onboard) ---------------------------------- */
 #define BUZZER_PIN               22U   /* board mute switch must be off */
@@ -83,7 +87,7 @@
 #define SERVO_PINS_CONFIRMED     1
 #define SERVO_PAN_PIN            15U   /* S7 2026-10-28 */
 #define SERVO_TILT_PIN           14U
-#define SERVO_PAN_CENTRE_US      1500
+#define SERVO_PAN_CENTRE_US      1360  /* trimmed to face the user, 2026-10-28 */
 #define SERVO_PAN_US_PER_DEG     11
 /* Sign: +1 if a positive angle turns the screen to the left of a person
  * sitting in front of it (pan), or tilts it up (tilt). S7 measures it.

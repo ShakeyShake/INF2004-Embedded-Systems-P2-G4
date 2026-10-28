@@ -415,7 +415,7 @@ static bool s5_step(uint64_t now)
     st_result("S5", g.present ? "MEASURED" : "FAIL",
               "present=%d product=0x%04X gestures=%" PRIu32
               " left_to_right_seen=%s top_to_bottom_seen=%s"
-              " suggest_GESTURE_ROTATE_90=%d int_idle=%d int_edges=%" PRIu32
+              " axes_rotated=%d int_idle=%d int_edges=%" PRIu32
               " i2c_errors=%" PRIu32 " max_poll_us=%" PRIu32,
               g.present ? 1 : 0, g.product_id,
               g.gestures - s5.start_gestures, lr, ud, rotated ? 1 : 0,
