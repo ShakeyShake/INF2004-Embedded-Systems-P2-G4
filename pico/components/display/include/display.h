@@ -41,6 +41,10 @@ void display_set_sent_hook(display_sent_fn sent, void *ctx);
 /* Marks strips for redraw (bit n = rows 20n..20n+19). */
 void display_invalidate(uint32_t strip_mask);
 void display_invalidate_rows(uint16_t y0, uint16_t rows);
+/* Like display_invalidate, but these strips are sent before any others
+ * (touch feedback must not wait behind a full-screen redraw, NFR1).
+ */
+void display_invalidate_urgent(uint32_t strip_mask);
 void display_poll(uint64_t now_us);
 /* True while strips are waiting or a DMA transfer is running. */
 bool display_busy(void);

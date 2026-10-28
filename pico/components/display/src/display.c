@@ -16,6 +16,7 @@ static display_sent_fn sent_hook;
 static void *sent_ctx;
 static display_stats_t stats;
 static uint32_t dirty;
+static uint32_t urgent;
 static int dma_channel = -1;
 static bool in_flight;
 static uint16_t in_flight_strip;
@@ -162,6 +163,13 @@ void display_invalidate_rows(uint16_t y0, uint16_t rows)
     display_invalidate(mask);
 }
 
+void display_invalidate_urgent(uint32_t strip_mask)
+{
+    strip_mask &= DISPLAY_ALL_STRIPS;
+    urgent |= strip_mask;
+    dirty |= strip_mask;
+}
+
 bool display_busy(void)
 {
     return (dirty != 0U) || in_flight;
@@ -209,11 +217,19 @@ void display_poll(uint64_t now_us)
      * the others.
      */
     uint16_t strip = next_strip;
-    while ((dirty & (1U << strip)) == 0U) {
-        strip = (uint16_t)((strip + 1U) % DISPLAY_STRIPS);
+    if (urgent != 0U) {
+        strip = 0U;
+        while ((urgent & (1U << strip)) == 0U) {
+            ++strip;
+        }
+        urgent &= ~(1U << strip);
+    } else {
+        while ((dirty & (1U << strip)) == 0U) {
+            strip = (uint16_t)((strip + 1U) % DISPLAY_STRIPS);
+        }
+        next_strip = (uint16_t)((strip + 1U) % DISPLAY_STRIPS);
     }
     dirty &= ~(1U << strip);
-    next_strip = (uint16_t)((strip + 1U) % DISPLAY_STRIPS);
 
     uint16_t y0 = (uint16_t)(strip * DISPLAY_STRIP_ROWS);
     strip_start_us = time_us_64();

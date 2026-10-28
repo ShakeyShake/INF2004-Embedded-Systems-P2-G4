@@ -55,6 +55,11 @@
 #define GESTURE_POLL_MS          100U
 /* TODO(confirm) A11: INT polarity. Self-test S5 prints the pin level. */
 #define GESTURE_INT_ACTIVE_LOW   1
+/* TODO(confirm): the sensor stands upright facing the user, so its axes
+ * may be rotated. 0 = as reported, 1 = 90 deg (UP/DOWN mean left/right).
+ * Self-test S5 measures it.
+ */
+#define GESTURE_ROTATE_90        0
 
 /* ---- Buzzer and RGB LEDs (onboard) ---------------------------------- */
 #define BUZZER_PIN               22U   /* board mute switch must be off */
@@ -67,11 +72,16 @@
  * GP14 and GP15. Self-test S7 identifies which pin drives which axis
  * and prints the values to put here.
  */
+/* Set to 1 once S7 has confirmed the pins and signs below. */
+#define SERVO_PINS_CONFIRMED     0
 #define SERVO_PAN_PIN            14U
 #define SERVO_TILT_PIN           15U
 #define SERVO_PAN_CENTRE_US      1500
 #define SERVO_PAN_US_PER_DEG     11
-#define SERVO_PAN_SIGN           1     /* +1 or -1: positive ddeg = left */
+/* Sign: +1 if a positive angle turns the screen to the left of a person
+ * sitting in front of it (pan), or tilts it up (tilt). S7 measures it.
+ */
+#define SERVO_PAN_SIGN           1
 #define SERVO_TILT_CENTRE_US     1500
 #define SERVO_TILT_US_PER_DEG    11
 #define SERVO_TILT_SIGN          1

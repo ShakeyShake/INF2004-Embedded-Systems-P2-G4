@@ -37,7 +37,7 @@ try {
     if (Test-Path -LiteralPath $cacheFile) {
         $sourceEntry = Select-String -LiteralPath $cacheFile -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL='
         $buildEntry = Select-String -LiteralPath $cacheFile -Pattern '^CMAKE_CACHEFILE_DIR:INTERNAL='
-        $expectedSource = $projectRoot.Replace('\', '/')
+        $expectedSource = $sourceDir.Replace('\', '/')
         $expectedBuild = $buildDir.Replace('\', '/')
         if (($null -ne $sourceEntry -and $sourceEntry.Line.Split('=', 2)[1] -ne $expectedSource) -or
             ($null -ne $buildEntry -and $buildEntry.Line.Split('=', 2)[1] -ne $expectedBuild)) {
