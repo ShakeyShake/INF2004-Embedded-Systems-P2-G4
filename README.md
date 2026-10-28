@@ -1,5 +1,8 @@
 # LOCKINA component tests
 
+> Integration base (all parts together, self-test and demo): see
+> [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
 Separate sensor tests for a **Cytron Maker Pi Pico carrying a Pico W**,
 sharing the Pico SDK, build script and USB serial monitor.
 
