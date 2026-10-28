@@ -5,7 +5,7 @@
 #include "health.h"
 #include "lockina_config.h"
 
-/* scratch[4..7] belong to the SDK and boot ROM; we use 0..2. */
+/* scratch[4..7] belong to the SDK and boot ROM; we use 0..3. */
 #define SCRATCH_MAGIC 0x4C4B4E41U /* "LKNA" */
 
 typedef struct {
@@ -43,6 +43,7 @@ reset_info_t health_boot(void)
         watchdog_hw->scratch[0] = SCRATCH_MAGIC;
         watchdog_hw->scratch[1] = 0U;
         watchdog_hw->scratch[2] = 0U;
+        watchdog_hw->scratch[3] = 0U;
     }
     watchdog_hw->scratch[1] += 1U;
     if (info.reason == RESET_WATCHDOG) {
@@ -116,6 +117,16 @@ void health_poll(uint64_t now_us)
     }
     watchdog_update();
     ++stats.feeds;
+}
+
+void health_set_marker(uint32_t value)
+{
+    watchdog_hw->scratch[3] = value;
+}
+
+uint32_t health_get_marker(void)
+{
+    return watchdog_hw->scratch[3];
 }
 
 health_stats_t health_stats(void)

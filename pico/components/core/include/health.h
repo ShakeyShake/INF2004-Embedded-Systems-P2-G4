@@ -51,6 +51,12 @@ typedef struct {
 
 health_stats_t health_stats(void);
 void health_reset_loop_max(void);
+/* scratch[3]: survives watchdog and software resets (not power-on), so
+ * a long test can find out after a reset that it was interrupted.
+ */
+void health_set_marker(uint32_t value);
+uint32_t health_get_marker(void);
+
 /* Prints every TODO(confirm) value from lockina_config.h. */
 void health_print_unconfirmed(void);
 

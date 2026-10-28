@@ -22,6 +22,7 @@ static const gr10_t sensor = {GESTURE_BUS, GR10_ADDRESS,
 static gesture_stats_t stats;
 static step_t step;
 static uint64_t next_poll_us;
+static uint64_t period_us = GESTURE_POLL_MS * 1000ULL;
 static int health_id = -1;
 
 static bool probe_and_enable(void)
@@ -71,7 +72,7 @@ void gesture_poll(uint64_t now_us)
             step = STEP_GESTURE;
         }
         next_poll_us = (step == STEP_GESTURE) ? now_us
-            : now_us + (GESTURE_POLL_MS * 1000ULL);
+            : now_us + period_us;
     } else {
         uint16_t mask = 0U;
         if (!gr10_read_u16(&sensor, GR10_REG_GESTURE, &mask)) {
@@ -81,12 +82,17 @@ void gesture_poll(uint64_t now_us)
             (void)events_post_simple(EV_GESTURE, mask, 0, 0, now_us);
         }
         step = STEP_READY;
-        next_poll_us = now_us + (GESTURE_POLL_MS * 1000ULL);
+        next_poll_us = now_us + period_us;
     }
     uint32_t took = (uint32_t)(time_us_64() - start);
     if (took > stats.max_poll_us) {
         stats.max_poll_us = took;
     }
+}
+
+void gesture_set_period_ms(uint32_t period_ms)
+{
+    period_us = (uint64_t)period_ms * 1000U;
 }
 
 bool gesture_int_level(void)

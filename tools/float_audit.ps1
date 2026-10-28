@@ -80,7 +80,11 @@ foreach ($elf in $elves) {
     }
     $name = $elf.BaseName
     Write-Output ("{0}: {1} team objects, {2} team functions checked" -f $name, $objects.Count, $ourFunctions.Count)
-    if ($objectHits -or $callHits) {
+    if ($objects.Count -eq 0) {
+        # Nothing to check is not a pass: the build folder is stale.
+        $failures++
+        Write-Output "FLOAT AUDIT FAIL: $name (no team objects found; rebuild it)"
+    } elseif ($objectHits -or $callHits) {
         $failures++
         $objectHits + $callHits | ForEach-Object { Write-Output "  FLOAT: $_" }
         Write-Output "FLOAT AUDIT FAIL: $name"
