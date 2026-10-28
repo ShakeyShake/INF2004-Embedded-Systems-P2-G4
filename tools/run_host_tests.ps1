@@ -20,11 +20,10 @@ $tests = @(
     @{ Name = 'test_pure_modules';
        Sources = @('pico/tests/test_pure_modules.c',
                    'pico/components/core/src/event_queue.c',
-                   'pico/components/input/src/debounce.c',
+                   'pico/components/core/src/debounce.c',
                    'pico/components/servo/src/servo_math.c',
                    'pico/components/core/src/ring_buffer.c');
        Include = @('pico/components/core/include',
-                   'pico/components/input/include',
                    'pico/components/servo/include',
                    'pico/include') }
 )
