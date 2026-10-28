@@ -1,7 +1,6 @@
 /* Camera task: answers CAPTURE_REQ from the Pico. */
 #include <stdio.h>
 #include <string.h>
-#include <sys/time.h>
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -13,7 +12,7 @@
 
 #define CAMERA_TASK_PRIORITY 5
 #define CAMERA_STACK         4096
-#define FRESH_FRAME_TRIES    4U  /* fb_count is 2, so 4 always reaches new */
+#define FRESH_FRAME_TRIES    5U  /* 2 buffered + 1 in progress + margin */
 
 bool camera_ok;
 
@@ -41,8 +40,10 @@ static void handle(uint8_t req_id)
      * was captured after the gimbal settled. Dropping a fixed number of
      * frames was not enough: P6 got identical JPEG sizes in a row.
      */
-    struct timeval after;
-    gettimeofday(&after, NULL);
+    /* The driver stamps each frame with esp_timer_get_time() at its
+     * start (cam_hal.c), so compare against the same clock.
+     */
+    int64_t after_us = esp_timer_get_time();
     camera_fb_t *fb = NULL;
     unsigned int dropped = 0U;
     for (unsigned int tries = 0U; tries < FRESH_FRAME_TRIES; ++tries) {
@@ -50,7 +51,9 @@ static void handle(uint8_t req_id)
         if (fb == NULL) {
             break;
         }
-        if (timercmp(&fb->timestamp, &after, >=)) {
+        int64_t frame_us = ((int64_t)fb->timestamp.tv_sec * 1000000)
+            + (int64_t)fb->timestamp.tv_usec;
+        if (frame_us >= after_us) {
             break;
         }
         esp_camera_fb_return(fb);
