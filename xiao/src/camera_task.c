@@ -4,6 +4,7 @@
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "img_converters.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -13,17 +14,58 @@
 #define CAMERA_TASK_PRIORITY 5
 #define CAMERA_STACK         4096
 #define FRESH_FRAME_TRIES    5U  /* 2 buffered + 1 in progress + margin */
+/* The preview is decoded at 1/4 scale, so frames up to VGA fit. */
+#define DECODE_MAX_W         160U
+#define DECODE_MAX_H         120U
 
 bool camera_ok;
 
 static uint8_t *last_buf;      /* PSRAM, LAST_CAPTURE_BYTES */
 static size_t last_len;
 static SemaphoreHandle_t last_lock;
+static uint16_t *decode_buf;   /* PSRAM, DECODE_MAX_W x DECODE_MAX_H */
+static uint16_t *thumb_buf;    /* PSRAM, LL_THUMB_PIXELS */
 
 static void reply(uint8_t req_id, uint8_t status, uint32_t bytes)
 {
     capture_done_t done = {req_id, status, bytes};
     (void)xQueueSend(done_q, &done, pdMS_TO_TICKS(100));
+}
+
+/* Shrinks the photo for the Pico screen and hands it to the link task.
+ * Skipped if the previous preview is still being sent.
+ */
+static void make_thumb(uint8_t req_id, const camera_fb_t *fb)
+{
+    uint32_t w = (uint32_t)fb->width / 4U;
+    uint32_t h = (uint32_t)fb->height / 4U;
+    if ((decode_buf == NULL) || (thumb_buf == NULL) || (w > DECODE_MAX_W)
+        || (h > DECODE_MAX_H) || (w == 0U) || (h == 0U)) {
+        return;
+    }
+    if (xSemaphoreTake(thumb_free, 0) != pdTRUE) {
+        printf("THUMB req %u: skipped, previous preview still sending\n",
+               req_id);
+        return;
+    }
+    int64_t t0 = esp_timer_get_time();
+    if (!jpg2rgb565(fb->buf, fb->len, (uint8_t *)decode_buf, JPG_SCALE_4X)) {
+        printf("THUMB req %u: JPEG decode failed\n", req_id);
+        xSemaphoreGive(thumb_free);
+        return;
+    }
+    /* Nearest-neighbour resize to LL_THUMB_W x LL_THUMB_H. */
+    for (uint32_t y = 0U; y < LL_THUMB_H; ++y) {
+        const uint16_t *row = &decode_buf[((y * h) / LL_THUMB_H) * w];
+        for (uint32_t x = 0U; x < LL_THUMB_W; ++x) {
+            thumb_buf[(y * LL_THUMB_W) + x] = row[(x * w) / LL_THUMB_W];
+        }
+    }
+    const thumb_t thumb = {req_id, thumb_buf};
+    (void)xQueueSend(thumb_q, &thumb, 0);
+    printf("THUMB req %u: %lux%lu -> %ux%u in %lld ms\n", req_id,
+           (unsigned long)w, (unsigned long)h, LL_THUMB_W, LL_THUMB_H,
+           (long long)((esp_timer_get_time() - t0) / 1000));
 }
 
 static void handle(uint8_t req_id)
@@ -77,11 +119,15 @@ static void handle(uint8_t req_id)
         last_len = fb->len;
         xSemaphoreGive(last_lock);
     }
-    esp_camera_fb_return(fb);
     reply(req_id, status, bytes);
+    int64_t took_ms = (esp_timer_get_time() - t0) / 1000;
+    if (status == LL_CAPTURE_OK) {
+        make_thumb(req_id, fb);
+    }
+    esp_camera_fb_return(fb);
     printf("CAPTURE req %u: status %u, %lu bytes, %lld ms, %u old frames "
            "dropped%s\n", req_id, status, (unsigned long)bytes,
-           (long long)((esp_timer_get_time() - t0) / 1000), dropped,
+           (long long)took_ms, dropped,
            still ? "" : " (gimbal still moving after 1.5 s)");
 }
 
@@ -122,6 +168,9 @@ void camera_start(void)
     /* Allocated once at start-up (NFR13). */
     last_buf = heap_caps_malloc(LAST_CAPTURE_BYTES, MALLOC_CAP_SPIRAM);
     last_lock = xSemaphoreCreateMutex();
+    decode_buf = heap_caps_malloc(DECODE_MAX_W * DECODE_MAX_H * 2U,
+                                  MALLOC_CAP_SPIRAM);
+    thumb_buf = heap_caps_malloc(LL_THUMB_PIXELS * 2U, MALLOC_CAP_SPIRAM);
     if (last_buf == NULL) {
         printf("CAPTURE: no PSRAM for the last-capture buffer\n");
     }

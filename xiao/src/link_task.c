@@ -15,13 +15,23 @@
 #define LINK_STACK           4096
 #define STILL_BIT            BIT0
 #define STATS_PERIOD_US      10000000ULL
+#define UART_TX_BYTES        2048
+/* Keep at most this much queued for the UART while streaming a preview
+ * (about 33 ms at 115200), so ACKs and heartbeats never wait long.
+ */
+#define THUMB_BACKLOG_BYTES  384U
 
 QueueHandle_t capture_q;
 QueueHandle_t done_q;
+QueueHandle_t thumb_q;
+SemaphoreHandle_t thumb_free;
 
 static ll_link_t link;
 static EventGroupHandle_t motion_bits;
 static bool was_up;
+static thumb_t thumb;          /* preview being streamed */
+static uint32_t thumb_next;    /* next pixel; LL_THUMB_PIXELS = idle */
+static uint64_t thumb_t0;
 
 /* ll write callback: the UART driver copies into its TX ring buffer. */
 static void on_write(void *ctx, const uint8_t *data, size_t length)
@@ -75,6 +85,46 @@ static void on_gave_up(void *ctx, uint8_t type, uint8_t req_id)
            req_id);
 }
 
+/* Sends preview frames while the UART backlog is small. Never waits. */
+static void thumb_poll(uint64_t now)
+{
+    if (thumb_next >= LL_THUMB_PIXELS) {
+        if (xQueueReceive(thumb_q, &thumb, 0) != pdTRUE) {
+            return;
+        }
+        thumb_next = 0U;
+        thumb_t0 = now;
+    }
+    for (;;) {
+        size_t free_bytes = 0U;
+        (void)uart_get_tx_buffer_free_size(PICO_UART, &free_bytes);
+        if ((UART_TX_BYTES - free_bytes) > THUMB_BACKLOG_BYTES) {
+            return;
+        }
+        uint8_t payload[2U + (2U * LL_THUMB_PER_FRAME)];
+        uint32_t count = LL_THUMB_PIXELS - thumb_next;
+        if (count > LL_THUMB_PER_FRAME) {
+            count = LL_THUMB_PER_FRAME;
+        }
+        payload[0] = (uint8_t)(thumb_next & 0xFFU);
+        payload[1] = (uint8_t)(thumb_next >> 8);
+        for (uint32_t i = 0U; i < count; ++i) {
+            uint16_t px = thumb.pixels[thumb_next + i];
+            payload[2U + (2U * i)] = (uint8_t)(px & 0xFFU);
+            payload[3U + (2U * i)] = (uint8_t)(px >> 8);
+        }
+        (void)ll_link_send(&link, LL_THUMB_DATA, thumb.req_id, payload,
+                           (uint8_t)(2U + (2U * count)));
+        thumb_next += count;
+        if (thumb_next >= LL_THUMB_PIXELS) {
+            printf("THUMB req %u: preview sent in %llu ms\n", thumb.req_id,
+                   (unsigned long long)((now - thumb_t0) / 1000U));
+            xSemaphoreGive(thumb_free);
+            return;
+        }
+    }
+}
+
 static void link_task(void *arg)
 {
     uint8_t rx[64];
@@ -94,6 +144,9 @@ static void link_task(void *arg)
         capture_done_t done;
         while (xQueueReceive(done_q, &done, 0) == pdTRUE) {
             send_done(done.req_id, done.status, done.jpeg_bytes);
+        }
+        if (ll_link_is_up(&link)) {
+            thumb_poll(now);
         }
         bool up = ll_link_is_up(&link);
         if (up != was_up) {
@@ -141,13 +194,18 @@ void link_start(void)
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    ESP_ERROR_CHECK(uart_driver_install(PICO_UART, 1024, 512, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_driver_install(PICO_UART, 1024, UART_TX_BYTES, 0, NULL,
+                                        0));
     ESP_ERROR_CHECK(uart_param_config(PICO_UART, &cfg));
     ESP_ERROR_CHECK(uart_set_pin(PICO_UART, PICO_TX_PIN, PICO_RX_PIN,
                                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
     capture_q = xQueueCreate(2, sizeof(capture_req_t));
     done_q = xQueueCreate(4, sizeof(capture_done_t));
+    thumb_q = xQueueCreate(1, sizeof(thumb_t));
+    thumb_free = xSemaphoreCreateBinary();
+    xSemaphoreGive(thumb_free);
+    thumb_next = LL_THUMB_PIXELS;
     motion_bits = xEventGroupCreate();
     xEventGroupSetBits(motion_bits, STILL_BIT);
 
