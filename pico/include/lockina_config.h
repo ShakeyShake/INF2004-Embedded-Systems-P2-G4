@@ -80,15 +80,15 @@
 /* Pins that S7 sweeps to identify pan. */
 #define SERVO_S7_CANDIDATES      {15U}
 /* Set to 1 once S7 has confirmed the pan pin and sign below. */
-#define SERVO_PINS_CONFIRMED     0
-#define SERVO_PAN_PIN            15U   /* TODO(confirm) with S7 */
+#define SERVO_PINS_CONFIRMED     1
+#define SERVO_PAN_PIN            15U   /* S7 2026-10-28 */
 #define SERVO_TILT_PIN           14U
 #define SERVO_PAN_CENTRE_US      1500
 #define SERVO_PAN_US_PER_DEG     11
 /* Sign: +1 if a positive angle turns the screen to the left of a person
  * sitting in front of it (pan), or tilts it up (tilt). S7 measures it.
  */
-#define SERVO_PAN_SIGN           1
+#define SERVO_PAN_SIGN           -1    /* S7: +20 deg turned to the user's right */
 #define SERVO_TILT_CENTRE_US     1500
 #define SERVO_TILT_US_PER_DEG    11
 #define SERVO_TILT_SIGN          -1    /* positive went down in S7 */
