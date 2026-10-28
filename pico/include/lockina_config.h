@@ -100,7 +100,10 @@
 #define SERVO_TILT_CENTRE_US     1500
 #define SERVO_TILT_US_PER_DEG    11
 #define SERVO_TILT_SIGN          -1    /* positive went down in S7 */
-#define SERVO_PAN_LIMIT_DDEG     450   /* NFR16: +/-45 deg from centre */
+/* Hard pan limit, enforced in the servo driver. NFR16 allows +/-45 deg;
+ * the user asked for a tighter limit on 2026-10-28.
+ */
+#define SERVO_PAN_LIMIT_DDEG     300   /* +/-30 deg from centre */
 /* TODO(confirm): tilt range on the gimbal, kept small until checked. */
 #define SERVO_TILT_LIMIT_DDEG    200
 #define SERVO_TILT_HOLD_DDEG     0     /* fixed tilt in the demo */
@@ -126,15 +129,22 @@
 /* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /
  * 600 ms felt like slow steps). P1 checks that 250 ms blanking is enough.
  */
-#define TRACK_PERIOD_MS          400U
-#define TRACK_MIN_SAMPLES        3U
-#define TRACK_DEADBAND_DDEG      40    /* 4 deg */
+#define TRACK_PERIOD_MS          500U
+#define TRACK_MIN_SAMPLES        4U
+/* A seated person reads about +/-5 deg of noise, so only follow larger
+ * movements.
+ */
+#define TRACK_DEADBAND_DDEG      100   /* 10 deg */
 #define SETTLE_MS                250U  /* self-motion blanking after a move */
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1
 /* TODO(confirm): radar mounting relative to the pan axis. */
 #define RADAR_TO_PAN_OFFSET_DDEG 0
 #define RADAR_TO_PAN_SIGN        1
+/* Off: the sensor reports gestures from normal movement in front of it
+ * (about 40 in 20 min on 2026-10-28) and kept moving the head.
+ */
+#define GESTURE_NUDGE_ENABLED    0
 #define GESTURE_NUDGE_DDEG       100
 #define GESTURE_PAUSE_MS         5000U
 

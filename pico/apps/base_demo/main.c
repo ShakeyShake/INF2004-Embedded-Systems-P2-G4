@@ -269,7 +269,8 @@ static void handle_event(const event_t *event, uint64_t now)
         /* The sensor sits beside the moving head: ignore anything seen
          * while the head moves or settles, it may be the head itself.
          */
-        if (servo_moving(SERVO_PAN) || (now < trk.blank_until_us)) {
+        if (!GESTURE_NUDGE_ENABLED || !tracking_on
+            || servo_moving(SERVO_PAN) || (now < trk.blank_until_us)) {
             ++gestures_ignored;
             break;
         }
