@@ -1,0 +1,109 @@
+/* Camera task: answers CAPTURE_REQ from the Pico. */
+#include <stdio.h>
+#include <string.h>
+#include "esp_camera.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "app.h"
+#include "lockina_link.h"
+
+#define CAMERA_TASK_PRIORITY 5
+#define CAMERA_STACK         4096
+
+bool camera_ok;
+
+static uint8_t *last_buf;      /* PSRAM, LAST_CAPTURE_BYTES */
+static size_t last_len;
+static SemaphoreHandle_t last_lock;
+
+static void reply(uint8_t req_id, uint8_t status, uint32_t bytes)
+{
+    capture_done_t done = {req_id, status, bytes};
+    (void)xQueueSend(done_q, &done, pdMS_TO_TICKS(100));
+}
+
+static void handle(uint8_t req_id)
+{
+    int64_t t0 = esp_timer_get_time();
+
+    if (!camera_ok || (last_buf == NULL)) {
+        reply(req_id, LL_CAPTURE_CAMERA_FAIL, 0U);
+        return;
+    }
+    bool still = motion_wait_still(MOTION_WAIT_MS);
+    /* Throw one frame away so the photo is taken after the move. */
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb != NULL) {
+        esp_camera_fb_return(fb);
+    }
+    fb = esp_camera_fb_get();
+    if (fb == NULL) {
+        printf("CAPTURE req %u: camera returned no frame\n", req_id);
+        reply(req_id, LL_CAPTURE_CAMERA_FAIL, 0U);
+        return;
+    }
+    uint8_t status = LL_CAPTURE_OK;
+    uint32_t bytes = (uint32_t)fb->len;
+    if (fb->len > LAST_CAPTURE_BYTES) {
+        status = LL_CAPTURE_NO_MEMORY;
+    } else if (xSemaphoreTake(last_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        status = LL_CAPTURE_BUSY;  /* a browser is still downloading */
+    } else {
+        memcpy(last_buf, fb->buf, fb->len);
+        last_len = fb->len;
+        xSemaphoreGive(last_lock);
+    }
+    esp_camera_fb_return(fb);
+    reply(req_id, status, bytes);
+    printf("CAPTURE req %u: status %u, %lu bytes, %lld ms%s\n", req_id,
+           status, (unsigned long)bytes,
+           (long long)((esp_timer_get_time() - t0) / 1000),
+           still ? "" : " (gimbal still moving after 1.5 s)");
+}
+
+static void camera_task(void *arg)
+{
+    capture_req_t req;
+    (void)arg;
+    for (;;) {
+        if (xQueueReceive(capture_q, &req, portMAX_DELAY) == pdTRUE) {
+            handle(req.req_id);
+        }
+    }
+}
+
+bool last_capture_get(const uint8_t **data, size_t *length,
+                      uint32_t timeout_ms)
+{
+    if ((last_lock == NULL)
+        || (xSemaphoreTake(last_lock, pdMS_TO_TICKS(timeout_ms)) != pdTRUE)) {
+        return false;
+    }
+    if (last_len == 0U) {
+        xSemaphoreGive(last_lock);
+        return false;
+    }
+    *data = last_buf;
+    *length = last_len;
+    return true;
+}
+
+void last_capture_put(void)
+{
+    xSemaphoreGive(last_lock);
+}
+
+void camera_start(void)
+{
+    /* Allocated once at start-up (NFR13). */
+    last_buf = heap_caps_malloc(LAST_CAPTURE_BYTES, MALLOC_CAP_SPIRAM);
+    last_lock = xSemaphoreCreateMutex();
+    if (last_buf == NULL) {
+        printf("CAPTURE: no PSRAM for the last-capture buffer\n");
+    }
+    xTaskCreatePinnedToCore(camera_task, "camera", CAMERA_STACK, NULL,
+                            CAMERA_TASK_PRIORITY, NULL, 1);
+}
