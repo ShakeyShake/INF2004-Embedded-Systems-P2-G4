@@ -143,8 +143,9 @@ void health_reset_loop_max(void)
 void health_print_unconfirmed(void)
 {
     puts("WARNING: unconfirmed hardware values (lockina_config.h):");
-    printf("  servo pins pan=GP%u tilt=GP%u, directions and centres"
-           " (run S7)\n", SERVO_PAN_PIN, SERVO_TILT_PIN);
+    printf("  pan servo GP%u, direction and centre (run S7); tilt GP%u %s\n",
+           SERVO_PAN_PIN, SERVO_TILT_PIN,
+           SERVO_TILT_ENABLED ? "enabled" : "disabled");
     printf("  gesture INT polarity, assumed active %s (run S5)\n",
            GESTURE_INT_ACTIVE_LOW ? "low" : "high");
     printf("  tilt limit +/-%d ddeg; radar offset %d ddeg, sign %d\n",
