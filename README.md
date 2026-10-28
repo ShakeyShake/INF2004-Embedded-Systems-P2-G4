@@ -5,8 +5,8 @@ sharing the Pico SDK, build script and USB serial monitor.
 
 | Component | Files and wiring guide | Validation |
 | --- | --- | --- |
-| GR10-30 gesture sensor | [components/gesture](components/gesture/README.md) | Direction reports and INT1 activity observed on hardware |
-| LD2450-compatible mmWave radar | [components/mmwave](components/mmwave/README.md) | Valid UART reports and target detection observed on hardware |
+| GR10-30 gesture sensor | [components/gesture](pico/components/gesture/README.md) | Direction reports and INT1 activity observed on hardware |
+| LD2450-compatible mmWave radar | [components/mmwave](pico/components/mmwave/README.md) | Valid UART reports and target detection observed on hardware |
 
 ```text
 lockina-component-tests/

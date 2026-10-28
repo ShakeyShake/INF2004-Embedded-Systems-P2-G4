@@ -4,3 +4,18 @@ __pycache__/
 logs/
 backups/
 *.log
+
+# Build output (Pico SDK and PlatformIO)
+.pio/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.dis
+*.map
+xiao/managed_components/
+xiao/sdkconfig.*.bak
+# Wi-Fi credentials (copy xiao/src/secrets.example.h)
+xiao/src/secrets.h
+# Working notes that are not part of the repo
+CODEX_PROMPT_*.md
