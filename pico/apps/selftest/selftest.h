@@ -67,8 +67,10 @@ void st_clear_text(void);
 void st_redraw(void);
 /* Changes the feedback box colour and sends its strip first. */
 void st_feedback(uint16_t colour);
-/* Time the strip last finished sending (0 = never). */
-uint64_t st_strip_sent_us(unsigned int strip);
+/* Time the strip finished sending, if that copy was rendered at or after
+ * since_us (so it shows any change made since then); otherwise 0.
+ */
+uint64_t st_strip_shown_us(unsigned int strip, uint64_t since_us);
 uint32_t st_frames_drawn(void);
 
 /* ---- Small helpers ---------------------------------------------------- */

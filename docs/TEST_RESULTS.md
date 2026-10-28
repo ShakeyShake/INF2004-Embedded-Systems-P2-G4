@@ -31,7 +31,7 @@ confirmed by the person at the desk.
 | --- | --- | --- | --- | --- | --- |
 | P1 | Servo + radar | 20 pan moves of +/-15 deg; radar targets that appear or jump > 300 mm while moving, settling (600 ms) and still; with and without self-motion blanking; resets | Measured. Run on the power bank. Shows whether blanking is needed | | |
 | P2 | Display + radar | 10 s of continuous full-screen redraws while the radar streams | 0 overflow bytes, 0 bad frames, >= 50 radar frames | PASS. 294 full redraws in 10 s (29.4/s), max frame 34 ms, max display poll 0.44 ms; radar 112 frames, 0 overflow, 0 bad | 2026-10-28, selftest_1.log |
-| P3 | Touch + display | Touch edge to feedback strip sent: 30 trials on a still screen, 30 during animation. GP1 high on the edge, low when sent (logic analyser) | Max <= 200 ms in both (NFR1) | | |
+| P3 | Touch + display | Touch edge to feedback strip sent: 30 trials on a still screen, 30 during animation. GP1 high on the edge, low when sent (logic analyser) | Max <= 200 ms in both (NFR1) | PASS. Idle: 30 taps, max 23 ms, avg 23 ms. Animation: 30 taps, max 26 ms, avg 23 ms (5 animation trials read 20-21 ms because a strip rendered before the tap was counted; fixed after this run, true worst case about 26-29 ms). About 20 ms is the debounce. Logic analyser on GP1 not yet used | 2026-10-28, selftest_2.log |
 | P4 | Radar + link | 60 s with radar streaming and a MOTION frame every 100 ms | 0 radar overflow/bad, 0 link CRC errors, 0 missed heartbeats, every frame ACKed | | |
 | P5 | Gesture + touch | Touch latency (15 trials) while the gesture sensor is polled every 10 ms | Max <= 200 ms | | |
 | P6 | Touch -> camera | Touch to CAPTURE_DONE, 10 trials, including link retries | 10/10 captures OK; times recorded | | |

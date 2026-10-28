@@ -86,6 +86,11 @@ static uint16_t screen_colour;
 static uint16_t feedback_colour;
 static char text[ST_TEXT_LINES][TEXT_CHARS + 1U];
 static uint64_t strip_sent[DISPLAY_STRIPS];
+/* When the strip that was last sent had been rendered. Only one strip is
+ * in flight at a time, so the latest render belongs to the next send.
+ */
+static uint64_t strip_rendered[DISPLAY_STRIPS];
+static uint64_t last_render_us;
 static uint32_t frames_drawn;
 static uint32_t anim_phase;
 
@@ -97,6 +102,7 @@ static void render(uint16_t *pixels, uint16_t y0, uint16_t rows, void *ctx)
     };
     gfx_strip_t strip = {pixels, y0, rows};
     (void)ctx;
+    last_render_us = time_us_64();
 
     switch (screen_mode) {
     case ST_SCREEN_SOLID:
@@ -134,6 +140,7 @@ static void on_strip_sent(uint16_t strip, uint64_t now_us, void *ctx)
     (void)ctx;
     if (strip < DISPLAY_STRIPS) {
         strip_sent[strip] = now_us;
+        strip_rendered[strip] = last_render_us;
     }
     if (strip == (DISPLAY_STRIPS - 1U)) {
         ++frames_drawn;
@@ -180,9 +187,12 @@ void st_feedback(uint16_t colour)
     display_invalidate_urgent(1U << ST_FEEDBACK_STRIP);
 }
 
-uint64_t st_strip_sent_us(unsigned int strip)
+uint64_t st_strip_shown_us(unsigned int strip, uint64_t since_us)
 {
-    return (strip < DISPLAY_STRIPS) ? strip_sent[strip] : 0U;
+    if ((strip >= DISPLAY_STRIPS) || (strip_rendered[strip] < since_us)) {
+        return 0U;
+    }
+    return strip_sent[strip];
 }
 
 uint32_t st_frames_drawn(void)
