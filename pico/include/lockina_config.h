@@ -104,7 +104,7 @@
 /* TODO(confirm): tilt range on the gimbal, kept small until checked. */
 #define SERVO_TILT_LIMIT_DDEG    200
 #define SERVO_TILT_HOLD_DDEG     0     /* fixed tilt in the demo */
-#define SERVO_MAX_DEG_PER_S      60
+#define SERVO_MAX_DEG_PER_S      90    /* was 60; raised for live tracking */
 #define SERVO_STEP_MS            20U
 #define SERVO_PULSE_MIN_US       500   /* absolute SG90 limits */
 #define SERVO_PULSE_MAX_US       2500
@@ -123,10 +123,13 @@
 #define MIN_RANGE_MM             300   /* ignore the gimbal head itself */
 #define MAX_RANGE_MM             2500
 #define SPEED_MIN_CM_S           5
-#define TRACK_PERIOD_MS          2000U
+/* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /
+ * 600 ms felt like slow steps). P1 checks that 250 ms blanking is enough.
+ */
+#define TRACK_PERIOD_MS          400U
 #define TRACK_MIN_SAMPLES        3U
-#define TRACK_DEADBAND_DDEG      80    /* 8 deg */
-#define SETTLE_MS                600U  /* self-motion blanking after a move */
+#define TRACK_DEADBAND_DDEG      40    /* 4 deg */
+#define SETTLE_MS                250U  /* self-motion blanking after a move */
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1
 /* TODO(confirm): radar mounting relative to the pan axis. */

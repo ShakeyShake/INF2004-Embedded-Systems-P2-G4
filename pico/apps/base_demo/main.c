@@ -101,6 +101,7 @@ static tracker_t trk;
 static bool tracking_on = true;
 static uint64_t tracking_paused_until;
 static bool motion_sent;   /* MOTION start sent, stop still owed */
+static uint32_t gestures_ignored;
 
 static void start_move(int32_t target_ddeg)
 {
@@ -265,6 +266,13 @@ static void handle_event(const event_t *event, uint64_t now)
         break;
     case EV_GESTURE: {
         int32_t step = 0;
+        /* The sensor sits beside the moving head: ignore anything seen
+         * while the head moves or settles, it may be the head itself.
+         */
+        if (servo_moving(SERVO_PAN) || (now < trk.blank_until_us)) {
+            ++gestures_ignored;
+            break;
+        }
         if ((event->arg & GESTURE_USER_LEFT_TO_RIGHT) != 0U) {
             step = -GESTURE_NUDGE_DDEG;  /* toward the user's right */
         } else if ((event->arg & GESTURE_USER_RIGHT_TO_LEFT) != 0U) {
@@ -329,7 +337,8 @@ static void log_summary(uint64_t now)
     printf("DEMO t=%" PRIu32 "s track=%s pan=%s target=%s x=%" PRId32
            " y=%" PRId32 " fps=%" PRIu32 " samples=%" PRIu32 " blanked=%"
            PRIu32 " moves=%" PRIu32 " returns=%" PRIu32 " link=%s photos=%"
-           PRIu32 "/%" PRIu32 " last=%s loop_max=%" PRIu32 "us\n",
+           PRIu32 "/%" PRIu32 " last=%s gestures_ignored=%" PRIu32
+           " loop_max=%" PRIu32 "us\n",
            (uint32_t)(now / 1000000U),
            !tracking_on ? "off"
                         : ((now < tracking_paused_until) ? "paused" : "on"),
@@ -338,7 +347,7 @@ static void log_summary(uint64_t now)
                            : "none",
            trk.last_x_mm, trk.last_y_mm, r.fps, trk.samples, trk.blanked,
            trk.moves, trk.returns, link_up() ? "up" : "down", cap.ok,
-           cap.ok + cap.failed, cap.last, h.loop_max_us);
+           cap.ok + cap.failed, cap.last, gestures_ignored, h.loop_max_us);
     health_reset_loop_max();
 }
 
