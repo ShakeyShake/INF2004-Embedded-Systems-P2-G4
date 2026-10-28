@@ -325,9 +325,8 @@ static void lat_finish_phase(uint64_t now)
 
 static void lat_step(uint64_t now)
 {
-    if (lat.waiting_strip
-        && (st_strip_sent_us(ST_FEEDBACK_STRIP) > lat.request_us)) {
-        uint64_t sent = st_strip_sent_us(ST_FEEDBACK_STRIP);
+    uint64_t sent = st_strip_shown_us(ST_FEEDBACK_STRIP, lat.request_us);
+    if (lat.waiting_strip && (sent != 0U)) {
         gpio_put(MARKER_A_PIN, false);
         uint32_t ms = st_ms(lat.edge_us, sent);
         uint32_t us = (uint32_t)(sent - lat.edge_us);
