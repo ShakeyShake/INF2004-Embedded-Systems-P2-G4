@@ -16,9 +16,12 @@
 #define STILL_BIT            BIT0
 #define STATS_PERIOD_US      10000000ULL
 #define UART_TX_BYTES        2048
-/* Keep at most this much queued for the UART while streaming a preview
- * (about 33 ms at 115200), so ACKs and heartbeats never wait long.
+/* A preview is paced at about 90% of the line rate (10 bits per byte,
+ * plus spare for heartbeats and ACKs) and may run at most this far
+ * ahead (about 33 ms at 115200), so ACKs and heartbeats never wait long.
+ * The UART driver's free-space figure was too cautious: 11 s per preview.
  */
+#define THUMB_BYTES_PER_S    (PICO_BAUD / 11U)
 #define THUMB_BACKLOG_BYTES  384U
 
 QueueHandle_t capture_q;
@@ -32,6 +35,7 @@ static bool was_up;
 static thumb_t thumb;          /* preview being streamed */
 static uint32_t thumb_next;    /* next pixel; LL_THUMB_PIXELS = idle */
 static uint64_t thumb_t0;
+static uint64_t thumb_sent_bytes;
 
 /* ll write callback: the UART driver copies into its TX ring buffer. */
 static void on_write(void *ctx, const uint8_t *data, size_t length)
@@ -93,12 +97,13 @@ static void thumb_poll(uint64_t now)
             return;
         }
         thumb_next = 0U;
+        thumb_sent_bytes = 0U;
         thumb_t0 = now;
     }
+    uint64_t budget = (((now - thumb_t0) * THUMB_BYTES_PER_S) / 1000000U)
+        + THUMB_BACKLOG_BYTES;
     for (;;) {
-        size_t free_bytes = 0U;
-        (void)uart_get_tx_buffer_free_size(PICO_UART, &free_bytes);
-        if ((UART_TX_BYTES - free_bytes) > THUMB_BACKLOG_BYTES) {
+        if (thumb_sent_bytes >= budget) {
             return;
         }
         uint8_t payload[2U + (2U * LL_THUMB_PER_FRAME)];
@@ -116,6 +121,7 @@ static void thumb_poll(uint64_t now)
         (void)ll_link_send(&link, LL_THUMB_DATA, thumb.req_id, payload,
                            (uint8_t)(2U + (2U * count)));
         thumb_next += count;
+        thumb_sent_bytes += LL_OVERHEAD + 2U + (2U * count);
         if (thumb_next >= LL_THUMB_PIXELS) {
             printf("THUMB req %u: preview sent in %llu ms\n", thumb.req_id,
                    (unsigned long long)((now - thumb_t0) / 1000U));
