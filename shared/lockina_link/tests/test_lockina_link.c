@@ -319,6 +319,9 @@ int main(void)
     test_link();
     assert(ll_get_u32((const uint8_t *)"\x78\x56\x34\x12") == 0x12345678U);
     assert(strcmp(ll_type_name(LL_CAPTURE_DONE), "CAPTURE_DONE") == 0);
+    /* Photo preview frames are best effort and must fit one frame. */
+    assert(!ll_type_needs_ack(LL_THUMB_DATA));
+    assert(2U + (2U * LL_THUMB_PER_FRAME) <= LL_MAX_PAYLOAD);
     puts("lockina_link tests passed.");
     return 0;
 }

@@ -51,8 +51,20 @@ typedef enum {
     LL_NOTIFY_STATUS  = 0x24, /* reserved */
     /* Test-bench types, not in the Week 6 list: review with Belle. */
     LL_CAPTURE_REQ    = 0x70, /* Pico -> XIAO, no payload, req_id set */
-    LL_CAPTURE_DONE   = 0x71  /* XIAO -> Pico: status, jpeg_size (u32 LE) */
+    LL_CAPTURE_DONE   = 0x71, /* XIAO -> Pico: status, jpeg_size (u32 LE) */
+    LL_THUMB_DATA     = 0x72  /* XIAO -> Pico, no ACK: see below */
 } ll_type_t;
+
+/* Photo preview for the Pico screen. After CAPTURE_DONE the XIAO sends
+ * the photo shrunk to LL_THUMB_W x LL_THUMB_H RGB565 pixels, row by row,
+ * as THUMB_DATA frames with the capture's req_id:
+ *   first_pixel (u16 LE) | up to LL_THUMB_PER_FRAME pixels (u16 LE each)
+ * Not ACKed: a lost frame just leaves a gap. About 3 s at 115200 baud.
+ */
+#define LL_THUMB_W          120U
+#define LL_THUMB_H          90U
+#define LL_THUMB_PIXELS     (LL_THUMB_W * LL_THUMB_H)
+#define LL_THUMB_PER_FRAME  7U
 
 typedef enum {
     LL_ROLE_PICO = 0,
