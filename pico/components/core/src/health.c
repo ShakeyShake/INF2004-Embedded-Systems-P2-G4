@@ -147,8 +147,6 @@ void health_print_unconfirmed(void)
            " (run S7)\n", SERVO_PAN_PIN, SERVO_TILT_PIN);
     printf("  gesture INT polarity, assumed active %s (run S5)\n",
            GESTURE_INT_ACTIVE_LOW ? "low" : "high");
-    printf("  display SPI clock %u Hz (run S1)\n",
-           (unsigned int)DISPLAY_SPI_HZ);
     printf("  tilt limit +/-%d ddeg; radar offset %d ddeg, sign %d\n",
            SERVO_TILT_LIMIT_DDEG, RADAR_TO_PAN_OFFSET_DDEG,
            RADAR_TO_PAN_SIGN);
