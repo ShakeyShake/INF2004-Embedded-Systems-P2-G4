@@ -6,6 +6,7 @@
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "pico/stdlib.h"
 #include "buttons.h"
@@ -246,6 +247,7 @@ static void print_menu(void)
         printf("  %-3s %s\n", tests[i]->id, tests[i]->title);
     }
     puts("  status  module counters    stop  abort the running test");
+    puts("  trim N  move the pan centre by N us (-50..50) and hold it");
     printf("Servo session: pan GP%u sign %+d%s; tilt GP%u %s\n",
            st_session.pan_pin, (int)st_session.pan_cal.sign,
            st_session.pan_known ? "" : " (not identified, run s7)",
@@ -271,6 +273,35 @@ static void print_status(void)
            l.skipped_bytes, g.present ? "ok" : "missing", g.gestures,
            d.frames, e.dropped, h.loop_max_us,
            (h.last_late != NULL) ? h.last_late : "-");
+}
+
+/* "trim <us>": moves the pan centre by a signed number of microseconds
+ * (at most 50 per step, centre kept within 1200-1800 us) and holds the
+ * servo there, so the person can line the screen up with the user.
+ */
+static void trim_pan(const char *arg)
+{
+    char *end = NULL;
+    long delta = strtol(arg, &end, 10);
+
+    if ((end == arg) || (delta < -50) || (delta > 50)) {
+        puts("trim: give a step from -50 to 50 us, e.g. 'trim -20'.");
+        return;
+    }
+    if (!st_session.pan_known) {
+        puts("trim: pan servo not identified yet (run s7).");
+        return;
+    }
+    int32_t centre = st_session.pan_cal.centre_us + (int32_t)delta;
+    if ((centre < 1200) || (centre > 1800)) {
+        puts("trim: centre would leave 1200-1800 us; not moved.");
+        return;
+    }
+    st_session.pan_cal.centre_us = centre;
+    /* Re-attaching starts the ramp at 0 ddeg, i.e. the new centre. */
+    servo_attach(SERVO_PAN, st_session.pan_pin, &st_session.pan_cal);
+    printf("TRIM pan centre_us=%" PRId32 " (put SERVO_PAN_CENTRE_US %" PRId32
+           " in lockina_config.h when it faces the user)\n", centre, centre);
 }
 
 static void start_test(const st_test_t *test, uint64_t now)
@@ -316,6 +347,10 @@ static void handle_line(const char *text_line, uint64_t now)
     }
     if (st_line_is(text_line, "help") || st_line_is(text_line, "h")) {
         print_menu();
+        return;
+    }
+    if (strncmp(text_line, "trim ", 5U) == 0) {
+        trim_pan(text_line + 5);
         return;
     }
     for (unsigned int i = 0U; i < TEST_COUNT; ++i) {
