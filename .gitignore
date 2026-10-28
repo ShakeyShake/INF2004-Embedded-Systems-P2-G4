@@ -19,3 +19,4 @@ xiao/sdkconfig.*.bak
 xiao/src/secrets.h
 # Working notes that are not part of the repo
 CODEX_PROMPT_*.md
+build-host/
