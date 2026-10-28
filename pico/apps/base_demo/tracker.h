@@ -6,9 +6,11 @@
  *
  * Every radar report: pick one target, turn it into a bearing, and add
  * it to a window, unless the gimbal is moving or settling (self-motion
- * blanking). Every period: if the window has enough samples, average
- * them and move only if the result is outside the deadband. With no
- * target for a while, return to centre.
+ * blanking). Every period: if the window has enough samples, take their
+ * median; move only if it is outside the deadband in confirm_windows
+ * windows in a row (same side, within the deadband of each other), so a
+ * brief lean or a stray reading does not move the head. With no target
+ * for a while, return to centre.
  *
  * Angles are in tenths of a degree (ddeg) in pan coordinates: 0 faces
  * the user, positive turns the screen to the user's left.
@@ -27,6 +29,7 @@ typedef struct {
     int32_t limit_ddeg;       /* pan clamp */
     int32_t deadband_ddeg;
     uint32_t min_samples;
+    uint32_t confirm_windows;  /* windows in a row that must agree */
     uint32_t period_us;
     uint32_t settle_us;       /* blanking after a move ends */
     uint32_t return_us;       /* no target for this long -> centre */
@@ -39,10 +42,14 @@ typedef enum {
     TRACK_RETURN
 } tracker_action_t;
 
+#define TRACKER_MAX_SAMPLES 32U  /* readings kept per window */
+
 typedef struct {
     tracker_cfg_t cfg;
-    int64_t sum;
+    int32_t window[TRACKER_MAX_SAMPLES];  /* bearings in this window */
     uint32_t count;
+    int32_t pending_ddeg;      /* candidate target waiting for confirmation */
+    uint32_t streak;           /* consecutive windows agreeing with it */
     uint64_t window_start_us;
     uint64_t last_target_us;
     uint64_t blank_until_us;

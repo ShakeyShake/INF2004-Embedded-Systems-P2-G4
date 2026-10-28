@@ -131,6 +131,10 @@
  */
 #define TRACK_PERIOD_MS          500U
 #define TRACK_MIN_SAMPLES        4U
+/* A new direction must show in this many decisions in a row (about 1 s)
+ * so a brief lean the other way is ignored.
+ */
+#define TRACK_CONFIRM_WINDOWS    2U
 /* A seated person reads about +/-5 deg of noise, so only follow larger
  * movements.
  */
@@ -138,7 +142,9 @@
 #define SETTLE_MS                250U  /* self-motion blanking after a move */
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1
-/* TODO(confirm): radar mounting relative to the pan axis. */
+/* Sign confirmed on 2026-10-28: the head follows the user. Offset 0
+ * (radar roughly under the pan axis); adjust if it settles off-centre.
+ */
 #define RADAR_TO_PAN_OFFSET_DDEG 0
 #define RADAR_TO_PAN_SIGN        1
 /* Off: the sensor reports gestures from normal movement in front of it
