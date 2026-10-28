@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -115,7 +116,15 @@ static esp_err_t index_handler(httpd_req_t *req)
         "<body style='margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center'>"
         "<h3>XIAO Cam</h3>"
         "<img id=s style='max-width:100%'><p><a style='color:#8cf' href='/capture'>Take photo</a></p>"
-        "<script>s.src=location.protocol+'//'+location.hostname+':81/stream'</script>"
+        "<p>Servo GP14 <input type=range min=0 max=180 value=90 oninput='mv(14,this.value)'></p>"
+        "<p>Servo GP15 <input type=range min=0 max=180 value=90 oninput='mv(15,this.value)'></p>"
+        "<script>s.src=location.protocol+'//'+location.hostname+':81/stream';"
+        // one request at a time, always sending the latest slider position
+        "var busy=0,want={};"
+        "function mv(c,a){want[c]=a;if(!busy)go()}"
+        "function go(){var c=Object.keys(want)[0];if(c===undefined){busy=0;return}"
+        "busy=1;var a=want[c];delete want[c];fetch('/servo?ch='+c+'&angle='+a).finally(go)}"
+        "</script>"
         "</body></html>";
     httpd_resp_set_type(req, "text/html");
     return httpd_resp_send(req, html, HTTPD_RESP_USE_STRLEN);
@@ -134,6 +143,25 @@ static esp_err_t capture_handler(httpd_req_t *req)
     esp_err_t res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
     esp_camera_fb_return(fb);
     return res;
+}
+
+// "/servo?ch=14&angle=90" : forward a servo command to the Pico as "S14 90\n"
+static esp_err_t servo_handler(httpd_req_t *req)
+{
+    char q[32], val[8];
+    int ch = -1, angle = -1;
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) {
+        if (httpd_query_key_value(q, "ch", val, sizeof val) == ESP_OK) ch = atoi(val);
+        if (httpd_query_key_value(q, "angle", val, sizeof val) == ESP_OK) angle = atoi(val);
+    }
+    if ((ch != 14 && ch != 15) || angle < 0 || angle > 180) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "need ch=14|15 and angle=0-180");
+        return ESP_FAIL;
+    }
+    char msg[16];
+    int n = snprintf(msg, sizeof msg, "S%d %d\n", ch, angle);
+    uart_write_bytes(PICO_UART, msg, n);
+    return httpd_resp_send(req, "OK", HTTPD_RESP_USE_STRLEN);
 }
 
 // "/stream" : MJPEG video, runs until the browser disconnects
@@ -172,8 +200,10 @@ static void web_init(void)
     if (httpd_start(&web, &cfg) == ESP_OK) {
         httpd_uri_t index = { .uri = "/", .method = HTTP_GET, .handler = index_handler };
         httpd_uri_t capture = { .uri = "/capture", .method = HTTP_GET, .handler = capture_handler };
+        httpd_uri_t servo = { .uri = "/servo", .method = HTTP_GET, .handler = servo_handler };
         httpd_register_uri_handler(web, &index);
         httpd_register_uri_handler(web, &capture);
+        httpd_register_uri_handler(web, &servo);
     }
 
     cfg.server_port = 81;
