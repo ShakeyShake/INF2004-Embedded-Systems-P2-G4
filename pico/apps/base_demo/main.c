@@ -3,7 +3,9 @@
  * 1. The gimbal pans toward the person the radar sees, smoothly and only
  *    when the averaged bearing leaves the deadband. Radar samples taken
  *    while the gimbal moves (and SETTLE_MS after) are not used.
- * 2. A touch asks the XIAO for a photo once the gimbal has settled.
+ * 2. A touch asks the XIAO for a photo once the gimbal has settled. The
+ *    XIAO then sends a 120x90 preview, shown at double size for
+ *    PHOTO_SHOW_MS (any button closes it early).
  * Button A toggles tracking, button B re-centres, a left/right hand wave
  * over the gesture sensor nudges the pan and pauses tracking for 5 s.
  * Tilt is never driven (SERVO_TILT_ENABLED 0).
@@ -34,20 +36,129 @@
 #define TEXT_CHARS      20U
 #define LINE_CAPTURE    6U
 #define FLASH_US        1000000U
+#define PHOTO_Y         30U      /* preview: screen rows 30..209 */
+#define PHOTO_SCALE     2U
+#define PHOTO_FLUSH_US  50000U   /* redraw arriving rows at most 20/s */
+#define PHOTO_EMPTY     0x2104U  /* dark grey until the rows arrive */
 
 /* ---- Status screen ---------------------------------------------------- */
 
 static char text[TEXT_LINES][TEXT_CHARS + 1U];
 static uint16_t text_colour[TEXT_LINES];
 
+/* ---- Photo preview ---------------------------------------------------- */
+
+static uint16_t photo[LL_THUMB_PIXELS];
+static bool photo_shown;
+static uint8_t photo_req;        /* rows for other requests are dropped */
+static uint32_t photo_pixels;    /* received for photo_req */
+static uint32_t photo_dirty;     /* strips to redraw at the next flush */
+static uint64_t photo_hide_us;
+static uint64_t photo_done_us;   /* CAPTURE_DONE time, for the log */
+static uint64_t photo_last_us;   /* last row received */
+
+static uint32_t strips_for_rows(uint32_t y0, uint32_t rows)
+{
+    uint32_t mask = 0U;
+    for (uint32_t s = y0 / DISPLAY_STRIP_ROWS;
+         (s <= ((y0 + rows - 1U) / DISPLAY_STRIP_ROWS))
+         && (s < DISPLAY_STRIPS); ++s) {
+        mask |= 1U << s;
+    }
+    return mask;
+}
+
+/* Text line position: the capture line moves to the top over a photo. */
+static uint16_t line_y(unsigned int index)
+{
+    if (photo_shown && (index == LINE_CAPTURE)) {
+        return 8U;
+    }
+    return (uint16_t)(8U + index * 28U);
+}
+
 static void render(uint16_t *pixels, uint16_t y0, uint16_t rows, void *ctx)
 {
     gfx_strip_t strip = {pixels, y0, rows};
     (void)ctx;
     gfx_fill(&strip, GFX_BLACK);
-    for (unsigned int i = 0U; i < TEXT_LINES; ++i) {
-        gfx_text(&strip, 4, 8 + (int)i * 28, text[i], text_colour[i], 2);
+    if (!photo_shown) {
+        for (unsigned int i = 0U; i < TEXT_LINES; ++i) {
+            gfx_text(&strip, 4, (int)line_y(i), text[i], text_colour[i], 2);
+        }
+        return;
     }
+    gfx_text(&strip, 4, (int)line_y(LINE_CAPTURE), text[LINE_CAPTURE],
+             text_colour[LINE_CAPTURE], 2);
+    for (uint16_t r = 0U; r < rows; ++r) {
+        uint32_t y = (uint32_t)y0 + r;
+        if ((y < PHOTO_Y) || (y >= (PHOTO_Y + (PHOTO_SCALE * LL_THUMB_H)))) {
+            continue;
+        }
+        const uint16_t *src = &photo[((y - PHOTO_Y) / PHOTO_SCALE)
+                                     * LL_THUMB_W];
+        uint16_t *dst = &pixels[(uint32_t)r * DISPLAY_WIDTH];
+        for (uint32_t x = 0U; x < (PHOTO_SCALE * LL_THUMB_W); ++x) {
+            dst[x] = src[x / PHOTO_SCALE];
+        }
+    }
+}
+
+static void photo_show(uint64_t now)
+{
+    photo_hide_us = now + (PHOTO_SHOW_MS * 1000ULL);
+    if (!photo_shown) {
+        photo_shown = true;
+        display_invalidate(DISPLAY_ALL_STRIPS);
+    }
+}
+
+static void photo_hide(const char *why)
+{
+    uint32_t rows_ms = 0U;
+    if (photo_last_us > photo_done_us) {
+        rows_ms = (uint32_t)((photo_last_us - photo_done_us) / 1000U);
+    }
+    printf("PHOTO preview req=%u pixels=%" PRIu32 "/%u done_to_last_row_ms=%"
+           PRIu32 " closed=%s\n", photo_req, photo_pixels, LL_THUMB_PIXELS,
+           rows_ms, why);
+    photo_shown = false;
+    photo_dirty = 0U;
+    display_invalidate(DISPLAY_ALL_STRIPS);
+}
+
+/* A new request: forget the old picture. */
+static void photo_expect(uint8_t req)
+{
+    if (photo_shown) {
+        photo_hide("new_photo");
+    }
+    photo_req = req;
+    photo_pixels = 0U;
+    photo_done_us = 0U;
+    photo_last_us = 0U;
+    for (uint32_t i = 0U; i < LL_THUMB_PIXELS; ++i) {
+        photo[i] = PHOTO_EMPTY;
+    }
+}
+
+/* link_thumb_fn: runs inside link_poll. */
+static void on_thumb(uint8_t req_id, uint16_t first_pixel,
+                     const uint16_t *pixels, uint8_t count)
+{
+    uint32_t first = first_pixel;
+    if ((req_id != photo_req) || (req_id == 0U) || (count == 0U)
+        || ((first + count) > LL_THUMB_PIXELS)) {
+        return;
+    }
+    memcpy(&photo[first], pixels, (size_t)count * sizeof(pixels[0]));
+    photo_pixels += count;
+    photo_last_us = time_us_64();
+    photo_show(photo_last_us);
+    uint32_t row0 = first / LL_THUMB_W;
+    uint32_t row1 = (first + count - 1U) / LL_THUMB_W;
+    photo_dirty |= strips_for_rows(PHOTO_Y + (row0 * PHOTO_SCALE),
+                                   (row1 - row0 + 1U) * PHOTO_SCALE);
 }
 
 /* Changes one line; only redraws it if the text or colour changed. */
@@ -65,7 +176,10 @@ static void set_line(unsigned int index, uint16_t colour, bool urgent,
     }
     memcpy(text[index], next, sizeof(next));
     text_colour[index] = colour;
-    uint16_t y = (uint16_t)(8U + index * 28U);
+    if (photo_shown && (index != LINE_CAPTURE)) {
+        return; /* hidden under the photo */
+    }
+    uint16_t y = line_y(index);
     if (urgent) {
         uint32_t mask = (1U << (y / DISPLAY_STRIP_ROWS))
             | (1U << ((y + 15U) / DISPLAY_STRIP_ROWS));
@@ -168,6 +282,7 @@ static void capture_send(uint64_t now)
         capture_failed("queue_full", now);
         return;
     }
+    photo_expect(cap.req);
     cap.state = CAP_WAIT_DONE;
     /* Retries end 800 ms after sending; then allow the camera time. */
     cap.done_deadline_us = now + (CAPTURE_TIMEOUT_MS * 1000ULL);
@@ -229,6 +344,8 @@ static void capture_event(const event_t *event, uint64_t now)
              kb);
     feedback_play(TONE_OK);
     leds_flash(0U, 255U, 0U, now);
+    photo_done_us = now;
+    photo_show(now);
     printf("CAPTURE done req=%u bytes=%" PRId32 " touch_to_done_ms=%" PRIu32
            "\n", cap.req, event->v2,
            (uint32_t)((now - cap.touch_us) / 1000U));
@@ -253,7 +370,10 @@ static void handle_event(const event_t *event, uint64_t now)
         capture_event(event, now);
         break;
     case EV_BUTTON_PRESS:
-        if (event->arg == BUTTON_A) {
+        if (photo_shown) {
+            photo_hide("button");  /* first press only closes the photo */
+            feedback_play(TONE_BEEP);
+        } else if (event->arg == BUTTON_A) {
             tracking_on = !tracking_on;
             tracker_reset_window(&trk, now);
             feedback_play(TONE_BEEP);
@@ -374,6 +494,7 @@ int main(void)
     (void)gesture_init();
     display_init(DISPLAY_SPI_HZ);
     display_set_renderer(render, NULL);
+    link_set_thumb_handler(on_thumb);
 
     /* NFR16: start centred. Tilt is never driven when disabled. */
     servo_cal_t pan_cal = servo_default_cal(SERVO_PAN);
@@ -395,6 +516,7 @@ int main(void)
     puts("Demo running. A: tracking on/off, B: re-centre, touch: photo.");
 
     uint64_t next_second = time_us_64() + 1000000U;
+    uint64_t next_photo_flush = 0U;
     for (;;) {
         uint64_t now = time_us_64();
         touch_poll(now);
@@ -441,6 +563,14 @@ int main(void)
             start_move(target);
         }
         capture_poll(now);
+        if (photo_shown && (now >= photo_hide_us)) {
+            photo_hide("timeout");
+        }
+        if ((photo_dirty != 0U) && (now >= next_photo_flush)) {
+            display_invalidate(photo_dirty);
+            photo_dirty = 0U;
+            next_photo_flush = now + PHOTO_FLUSH_US;
+        }
 
         if ((led_flash_until != 0U) && (now >= led_flash_until)) {
             led_flash_until = 0U;

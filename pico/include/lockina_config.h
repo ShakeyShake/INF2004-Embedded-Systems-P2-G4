@@ -157,5 +157,9 @@
 /* ---- Base demo: capture --------------------------------------------- */
 #define CAPTURE_SETTLE_WAIT_MS   1500U
 #define CAPTURE_TIMEOUT_MS       8000U  /* after the last retry */
+/* The photo preview stays on screen this long after its last row
+ * arrives (or after CAPTURE_DONE if no rows come). A button hides it.
+ */
+#define PHOTO_SHOW_MS            10000U
 
 #endif

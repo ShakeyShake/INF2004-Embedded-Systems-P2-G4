@@ -22,6 +22,7 @@ static uint32_t rx_bytes;
 static bool was_up;
 static uint8_t next_req_id = 1U;
 static int health_id = -1;
+static link_thumb_fn thumb_handler;
 
 static void link_isr(void)
 {
@@ -57,6 +58,24 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
                                  (int32_t)ll_get_u32(&frame->payload[1]),
                                  ll.now_us);
         break;
+    case LL_THUMB_DATA: {
+        uint16_t pixels[LL_THUMB_PER_FRAME];
+        uint8_t count = 0U;
+        if ((thumb_handler == NULL) || (frame->len < 4U)) {
+            break;
+        }
+        uint16_t first = (uint16_t)(frame->payload[0]
+                                    | ((uint16_t)frame->payload[1] << 8));
+        for (uint8_t i = 2U; ((i + 1U) < frame->len)
+             && (count < LL_THUMB_PER_FRAME); i = (uint8_t)(i + 2U)) {
+            pixels[count] = (uint16_t)(frame->payload[i]
+                                       | ((uint16_t)frame->payload[i + 1U]
+                                          << 8));
+            ++count;
+        }
+        thumb_handler(frame->req_id, first, pixels, count);
+        break;
+    }
     default:
         break;
     }
@@ -98,6 +117,11 @@ void link_init(void)
     irq_set_enabled(LINK_IRQ, true);
     uart_set_irq_enables(LINK_UART, true, false);
     health_id = health_register("link");
+}
+
+void link_set_thumb_handler(link_thumb_fn handler)
+{
+    thumb_handler = handler;
 }
 
 void link_poll(uint64_t now_us)
