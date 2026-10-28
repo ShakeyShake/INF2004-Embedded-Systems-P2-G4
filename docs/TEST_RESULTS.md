@@ -16,7 +16,7 @@ confirmed by the person at the desk.
 
 | ID | Checks | Pass criterion | Result | Date / log |
 | --- | --- | --- | --- | --- |
-| S1 | ST7789: 5 colour fills at 15.6, 31.25 and 62.5 MHz SPI; time per full frame and per 240x20 strip; colour bars and text at each clock | Measured. Person confirms which clocks look clean; the highest clean clock goes in `DISPLAY_SPI_HZ` | | |
+| S1 | ST7789: 5 colour fills at 15.6 and 31.25 MHz SPI (62.5 MHz blanked the screen); time per full frame and per 240x20 strip; colour bars and text at each clock | Measured. Person confirms which clocks look clean; the highest clean clock goes in `DISPLAY_SPI_HZ` | | |
 | S2 | TTP223 touch on GP27: press/release events, debounce | Exactly 5 presses and 5 releases for 5 taps | | |
 | S3 | Buttons A (GP20) / B (GP21) | Exactly 3 presses and 3 releases each | | |
 | S4 | Buzzer (GP22) four tones, WS2812 (GP18) red/green/blue/white | Person confirms tones and colours | | |

@@ -31,8 +31,9 @@
 #define DISPLAY_WIDTH            240U
 #define DISPLAY_HEIGHT           240U
 #define DISPLAY_STRIP_ROWS       20U
-/* TODO(confirm): highest stable SPI clock, measured in self-test S1.
- * Jia Shin's test used 1 MHz. 31.25 MHz is clk_sys / 4 at 125 MHz.
+/* SPI clock: 31.25 MHz (clk_peri / 4). S1 on 2026-10-28: 33.9 ms per full
+ * frame, 2.8 ms per strip. 62.5 MHz left the screen blank until reboot.
+ * Jia Shin's original test used 1 MHz (about 0.95 s per frame).
  */
 #define DISPLAY_SPI_HZ           31250000U
 

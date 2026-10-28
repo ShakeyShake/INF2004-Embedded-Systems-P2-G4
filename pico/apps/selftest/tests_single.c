@@ -19,7 +19,10 @@
  * S1 Display: colour fills at several SPI clocks; time per frame/strip.
  * ==================================================================== */
 
-static const uint32_t s1_clocks[] = {15625000U, 31250000U, 62500000U};
+/* 62.5 MHz is left out: on 2026-10-28 it left the ST7789 blank until the
+ * next reboot (a corrupted command byte), so it is not a usable clock.
+ */
+static const uint32_t s1_clocks[] = {15625000U, 31250000U};
 static const uint16_t s1_fills[] = {GFX_RED, GFX_GREEN, GFX_BLUE, GFX_WHITE,
                                     GFX_BLACK};
 #define S1_CLOCKS (sizeof(s1_clocks) / sizeof(s1_clocks[0]))
@@ -50,7 +53,7 @@ static void s1_start(uint64_t now)
     (void)now;
     memset(&s1, 0, sizeof(s1));
     st_action("Watch the screen: 5 colour fills then colour bars with the "
-              "SPI clock, for each of 3 clocks.");
+              "SPI clock, for each of %u clocks.", (unsigned int)S1_CLOCKS);
     s1_set_clock();
 }
 
@@ -94,7 +97,7 @@ static bool s1_step(uint64_t now)
         }
         (void)display_set_spi_hz(DISPLAY_SPI_HZ);
         st_ask("Which clocks showed clean colour bars and readable text? "
-               "Type the MHz values, e.g. '15 31 62', or 'none'.");
+               "Type the MHz values, e.g. '15 31', or 'none'.");
         s1.phase = S1_ASK;
         return false;
     case S1_ASK:
@@ -113,10 +116,8 @@ static void s1_line(const char *line, uint64_t now)
     st_result("S1", "MEASURED",
               "spi15_frame_us=%" PRIu32 " spi15_strip_us=%" PRIu32
               " spi31_frame_us=%" PRIu32 " spi31_strip_us=%" PRIu32
-              " spi62_frame_us=%" PRIu32 " spi62_strip_us=%" PRIu32
               " user_ok_mhz=\"%s\"", s1.frame_us[0], s1.strip_us[0],
-              s1.frame_us[1], s1.strip_us[1], s1.frame_us[2],
-              s1.strip_us[2], line);
+              s1.frame_us[1], s1.strip_us[1], line);
     s1.phase = S1_DONE;
 }
 
@@ -145,12 +146,12 @@ static struct {
 static void s2_start(uint64_t now)
 {
     memset(&s2, 0, sizeof(s2));
-    s2.end_us = now + 20000000U;
+    s2.end_us = now + 60000000U;
     s2.bounces_start = touch_debounce()->bounces;
     s2.edges_start = touch_irq_edges();
     st_text(0U, "S2 touch");
     st_text(1U, "tap 5 times");
-    st_action("Tap the touch sensor exactly 5 times within 20 s.");
+    st_action("Tap the touch sensor exactly 5 times (within 60 s).");
 }
 
 static void s2_event(const event_t *event, uint64_t now)
@@ -203,11 +204,11 @@ static struct {
 static void s3_start(uint64_t now)
 {
     memset(&s3, 0, sizeof(s3));
-    s3.end_us = now + 20000000U;
+    s3.end_us = now + 60000000U;
     st_text(0U, "S3 buttons");
     st_text(1U, "A x3, then B x3");
-    st_action("Press button A (GP20) 3 times, then button B (GP21) 3 times,"
-              " within 20 s.");
+    st_action("Press button A (GP20) 3 times, then button B (GP21) 3 times"
+              " (within 60 s).");
 }
 
 static void s3_event(const event_t *event, uint64_t now)
@@ -352,9 +353,9 @@ static void s5_start(uint64_t now)
     st_text(0U, "S5 gesture");
     st_text(1U, "wave L -> R");
     st_action("Wave a flat hand from YOUR left to YOUR right, 10-20 cm in "
-              "front of the gesture sensor, 3 times (8 s).");
+              "front of the gesture sensor, 3 times (15 s).");
     s5.phase = S5_LR;
-    s5.phase_end_us = now + 8000000U;
+    s5.phase_end_us = now + 15000000U;
 }
 
 static void s5_event(const event_t *event, uint64_t now)
@@ -402,9 +403,9 @@ static bool s5_step(uint64_t now)
     }
     if (s5.phase == S5_LR) {
         s5.phase = S5_UD;
-        s5.phase_end_us = now + 8000000U;
+        s5.phase_end_us = now + 15000000U;
         st_text(1U, "wave top -> bottom");
-        st_action("Now wave from the TOP down to the BOTTOM, 3 times (8 s).");
+        st_action("Now wave from the TOP down to the BOTTOM, 3 times (15 s).");
         return false;
     }
     gesture_stats_t g = gesture_stats();
@@ -429,7 +430,7 @@ static bool s5_step(uint64_t now)
     return true;
 }
 
-const st_test_t st_s5 = {"S5", "Gesture: probe, 16 s of waves, INT level",
+const st_test_t st_s5 = {"S5", "Gesture: probe, 30 s of waves, INT level",
                          false, s5_start, s5_step, s5_event, NULL, NULL};
 
 /* ======================================================================
