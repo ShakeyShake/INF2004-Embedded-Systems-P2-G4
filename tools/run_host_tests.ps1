@@ -1,0 +1,48 @@
+# Builds and runs the host unit tests (no hardware needed).
+# Needs a host C compiler on PATH (MSYS2 gcc, MinGW gcc or clang).
+param([string]$Compiler = 'gcc')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$out = Join-Path $root 'build-host'
+New-Item -ItemType Directory -Force $out | Out-Null
+$flags = @('-std=c99', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+           '-Wdouble-promotion', '-Wfloat-conversion', '-Wconversion')
+
+$tests = @(
+    @{ Name = 'test_ld2450';
+       Sources = @('pico/components/mmwave/tests/test_ld2450.c',
+                   'pico/components/mmwave/src/ld2450.c');
+       Include = 'pico/components/mmwave/include' },
+    @{ Name = 'test_lockina_link';
+       Sources = @('shared/lockina_link/tests/test_lockina_link.c',
+                   'shared/lockina_link/src/lockina_link.c');
+       Include = 'shared/lockina_link/include' },
+    @{ Name = 'test_pure_modules';
+       Sources = @('pico/tests/test_pure_modules.c',
+                   'pico/components/core/src/event_queue.c',
+                   'pico/components/input/src/debounce.c',
+                   'pico/components/servo/src/servo_math.c',
+                   'pico/components/core/src/ring_buffer.c');
+       Include = @('pico/components/core/include',
+                   'pico/components/input/include',
+                   'pico/components/servo/include',
+                   'pico/include') }
+)
+
+$failed = 0
+foreach ($test in $tests) {
+    $missing = $test.Sources | Where-Object { -not (Test-Path (Join-Path $root $_)) }
+    if ($missing) { Write-Output "SKIP $($test.Name): missing $missing"; continue }
+    # Relative paths: the project folder name contains spaces.
+    $exe = "build-host/$($test.Name).exe"
+    $includes = @($test.Include | ForEach-Object { "-I$_" })
+    Push-Location $root
+    try { & $Compiler @flags @includes @($test.Sources) -o $exe }
+    finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Write-Output "FAIL $($test.Name): compile"; $failed++; continue }
+    & (Join-Path $root $exe)
+    if ($LASTEXITCODE -ne 0) { Write-Output "FAIL $($test.Name)"; $failed++ }
+    else { Write-Output "PASS $($test.Name)" }
+}
+if ($failed -ne 0) { throw "$failed host test(s) failed" }
+Write-Output 'All host tests passed.'
