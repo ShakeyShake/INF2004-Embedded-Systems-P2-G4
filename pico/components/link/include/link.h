@@ -7,7 +7,9 @@
  * nothing here ever waits for the XIAO.
  *
  * Posts EV_LINK_UP / EV_LINK_DOWN / EV_LINK_HELLO, EV_CAPTURE_DONE,
- * EV_CAPTURE_FAILED and EV_MOTION_ACKED.
+ * EV_CAPTURE_FAILED and EV_MOTION_ACKED. Photo preview rows
+ * (THUMB_DATA) are too many for the event inbox, so they go straight to
+ * a handler the app sets.
  */
 
 #include <stdbool.h>
@@ -24,7 +26,14 @@ typedef struct {
     ll_stats_t ll;
 } link_stats_t;
 
+/* Called from link_poll for each THUMB_DATA frame: count pixels for
+ * positions first_pixel.. of the LL_THUMB_W x LL_THUMB_H preview.
+ */
+typedef void (*link_thumb_fn)(uint8_t req_id, uint16_t first_pixel,
+                              const uint16_t *pixels, uint8_t count);
+
 void link_init(void);
+void link_set_thumb_handler(link_thumb_fn handler);
 void link_poll(uint64_t now_us);
 bool link_up(void);
 bool link_send_motion(bool start);
