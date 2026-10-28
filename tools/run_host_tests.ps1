@@ -26,6 +26,11 @@ $tests = @(
        Include = @('pico/components/core/include',
                    'pico/components/servo/include',
                    'pico/include') }
+    @{ Name = 'test_tracker';
+       Sources = @('pico/tests/test_tracker.c',
+                   'pico/apps/base_demo/tracker.c');
+       Include = @('pico/apps/base_demo',
+                   'pico/components/mmwave/include') }
 )
 
 $failed = 0
