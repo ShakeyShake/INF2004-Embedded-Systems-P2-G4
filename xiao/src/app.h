@@ -10,6 +10,8 @@
  *               stop (max 1.5 s), drops one frame, grabs a fresh JPEG,
  *               keeps it as the "last capture" in PSRAM and returns
  *               CAPTURE_DONE through the link task.
+ *               Then shrinks the photo to a 120x90 preview, which the
+ *               link task streams to the Pico screen (THUMB_DATA).
  *   web server  Belle's pages: / (live view), :81/stream, /capture, plus
  *               /last.jpg (the last photo the Pico asked for).
  * Integer only in team code (Tribunal AAI04).
@@ -28,6 +30,7 @@
 #include <stdint.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 
 #define PICO_UART          UART_NUM_1
 #define PICO_TX_PIN        43   /* XIAO D6 -> Pico GP17 */
@@ -47,9 +50,19 @@ typedef struct {
     uint32_t jpeg_bytes;
 } capture_done_t;
 
+typedef struct {
+    uint8_t req_id;
+    const uint16_t *pixels;  /* LL_THUMB_PIXELS, RGB565 */
+} thumb_t;
+
 /* link_task -> camera_task, and back. */
 extern QueueHandle_t capture_q;
 extern QueueHandle_t done_q;
+/* camera_task -> link_task. The link task gives thumb_free back once the
+ * preview is sent; the camera task skips the preview while it is taken.
+ */
+extern QueueHandle_t thumb_q;
+extern SemaphoreHandle_t thumb_free;
 extern bool camera_ok;
 
 void link_start(void);
