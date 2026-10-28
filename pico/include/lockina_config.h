@@ -79,6 +79,10 @@
  * Tilt is disabled: the head is top-heavy and the tilt servo stalled
  * loudly at +/-20 deg, so GP14 is never driven and the head is set by
  * hand. Only pan moves.
+ * Retried after moving the camera lower: 1500 us still drives the head
+ * forward into the bracket's end stop and stalls. To use tilt, re-seat
+ * the bracket on the servo spline at the wanted angle while the servo
+ * holds 1500 us, then re-run S7.
  */
 #define SERVO_TILT_ENABLED       0
 /* Pins that S7 sweeps to identify pan. */
