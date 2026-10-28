@@ -220,7 +220,8 @@ void st_attach_servos(void)
     if (st_session.pan_known && !servo_attached(SERVO_PAN)) {
         servo_attach(SERVO_PAN, st_session.pan_pin, &st_session.pan_cal);
     }
-    if (st_session.tilt_known && !servo_attached(SERVO_TILT)) {
+    if (SERVO_TILT_ENABLED && st_session.tilt_known
+        && !servo_attached(SERVO_TILT)) {
         servo_attach(SERVO_TILT, st_session.tilt_pin, &st_session.tilt_cal);
         servo_set_target(SERVO_TILT, SERVO_TILT_HOLD_DDEG);
     }
@@ -245,10 +246,11 @@ static void print_menu(void)
         printf("  %-3s %s\n", tests[i]->id, tests[i]->title);
     }
     puts("  status  module counters    stop  abort the running test");
-    printf("Servo session: pan GP%u sign %+d, tilt GP%u sign %+d%s\n",
+    printf("Servo session: pan GP%u sign %+d%s; tilt GP%u %s\n",
            st_session.pan_pin, (int)st_session.pan_cal.sign,
-           st_session.tilt_pin, (int)st_session.tilt_cal.sign,
-           st_session.pan_known ? "" : " (not identified, run s7)");
+           st_session.pan_known ? "" : " (not identified, run s7)",
+           st_session.tilt_pin,
+           SERVO_TILT_ENABLED ? "enabled" : "disabled (never driven)");
 }
 
 static void print_status(void)
@@ -274,6 +276,7 @@ static void print_status(void)
 static void start_test(const st_test_t *test, uint64_t now)
 {
     printf("\n=== %s: %s ===\n", test->id, test->title);
+    st_clear_text(); /* no text left over from the previous test */
     active = test;
     test->start(now);
 }
@@ -369,7 +372,7 @@ int main(void)
     report_interrupted_soak();
 
     st_session.pan_known = (SERVO_PINS_CONFIRMED != 0);
-    st_session.tilt_known = (SERVO_PINS_CONFIRMED != 0);
+    st_session.tilt_known = false; /* tilt is never driven when disabled */
     st_session.pan_pin = SERVO_PAN_PIN;
     st_session.tilt_pin = SERVO_TILT_PIN;
     st_session.pan_cal = servo_default_cal(SERVO_PAN);

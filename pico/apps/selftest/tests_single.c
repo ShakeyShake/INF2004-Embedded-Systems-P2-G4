@@ -499,7 +499,7 @@ const st_test_t st_s6 = {"S6", "Radar: 10 s frame rate, errors, targets",
  * S7 Servo identify: sweep each servo header pin, ask what moved.
  * ==================================================================== */
 
-static const unsigned int s7_pins[] = {12U, 13U, 14U, 15U};
+static const unsigned int s7_pins[] = SERVO_S7_CANDIDATES;
 #define S7_PINS (sizeof(s7_pins) / sizeof(s7_pins[0]))
 #define S7_SWEEP_DDEG 200
 #define S7_SPEED_DEG_S 20
@@ -525,7 +525,8 @@ static void s7_start(uint64_t now)
     servo_detach(SERVO_PAN);
     servo_detach(SERVO_TILT);
     st_text(0U, "S7 servo identify");
-    st_log("This test drives GP12, GP13, GP14 and GP15 one at a time:");
+    st_log("This test drives each pin in SERVO_S7_CANDIDATES, one at a time"
+           " (tilt GP%u is never driven):", SERVO_TILT_PIN);
     st_log("  centre (1500 us) for 1 s, then +20 deg, -20 deg, back to "
            "centre at 20 deg/s.");
     st_log("  The first pulse may jump the servo to centre quickly.");
@@ -600,7 +601,7 @@ static bool s7_step(uint64_t now)
         break;
     case S7_FINISH: {
         st_session.pan_known = (s7.pan_pin >= 0);
-        st_session.tilt_known = (s7.tilt_pin >= 0);
+        st_session.tilt_known = SERVO_TILT_ENABLED && (s7.tilt_pin >= 0);
         if (st_session.pan_known) {
             st_session.pan_pin = (unsigned int)s7.pan_pin;
             st_session.pan_cal.sign = s7.pan_sign;
@@ -693,7 +694,7 @@ static void s7_stop(void)
     }
 }
 
-const st_test_t st_s7 = {"S7", "Servo identify on GP12-GP15 (moves!)",
+const st_test_t st_s7 = {"S7", "Servo identify: pan candidates (moves!)",
                          false, s7_start, s7_step, NULL, s7_line, s7_stop};
 
 /* ======================================================================
