@@ -1,6 +1,7 @@
 /* Camera task: answers CAPTURE_REQ from the Pico. */
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -12,6 +13,7 @@
 
 #define CAMERA_TASK_PRIORITY 5
 #define CAMERA_STACK         4096
+#define FRESH_FRAME_TRIES    4U  /* fb_count is 2, so 4 always reaches new */
 
 bool camera_ok;
 
@@ -34,14 +36,30 @@ static void handle(uint8_t req_id)
         return;
     }
     bool still = motion_wait_still(MOTION_WAIT_MS);
-    /* Throw one frame away so the photo is taken after the move. */
-    camera_fb_t *fb = esp_camera_fb_get();
-    if (fb != NULL) {
+    /* The driver can hand back frames captured before this point (both
+     * frame buffers may already be full), so keep taking frames until one
+     * was captured after the gimbal settled. Dropping a fixed number of
+     * frames was not enough: P6 got identical JPEG sizes in a row.
+     */
+    struct timeval after;
+    gettimeofday(&after, NULL);
+    camera_fb_t *fb = NULL;
+    unsigned int dropped = 0U;
+    for (unsigned int tries = 0U; tries < FRESH_FRAME_TRIES; ++tries) {
+        fb = esp_camera_fb_get();
+        if (fb == NULL) {
+            break;
+        }
+        if (timercmp(&fb->timestamp, &after, >=)) {
+            break;
+        }
         esp_camera_fb_return(fb);
+        fb = NULL;
+        ++dropped;
     }
-    fb = esp_camera_fb_get();
     if (fb == NULL) {
-        printf("CAPTURE req %u: camera returned no frame\n", req_id);
+        printf("CAPTURE req %u: no fresh frame after %u tries\n", req_id,
+               dropped);
         reply(req_id, LL_CAPTURE_CAMERA_FAIL, 0U);
         return;
     }
@@ -58,9 +76,9 @@ static void handle(uint8_t req_id)
     }
     esp_camera_fb_return(fb);
     reply(req_id, status, bytes);
-    printf("CAPTURE req %u: status %u, %lu bytes, %lld ms%s\n", req_id,
-           status, (unsigned long)bytes,
-           (long long)((esp_timer_get_time() - t0) / 1000),
+    printf("CAPTURE req %u: status %u, %lu bytes, %lld ms, %u old frames "
+           "dropped%s\n", req_id, status, (unsigned long)bytes,
+           (long long)((esp_timer_get_time() - t0) / 1000), dropped,
            still ? "" : " (gimbal still moving after 1.5 s)");
 }
 
