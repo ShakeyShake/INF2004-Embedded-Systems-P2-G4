@@ -17,6 +17,7 @@ static tracker_cfg_t make_cfg(void)
     cfg.limit_ddeg = 450;
     cfg.deadband_ddeg = 80;
     cfg.min_samples = 3U;
+    cfg.confirm_windows = 1U;  /* tests below set 2 where it matters */
     cfg.period_us = 2000U * 1000U;
     cfg.settle_us = 600U * 1000U;
     cfg.return_us = 10000U * 1000U;
@@ -177,12 +178,71 @@ static void test_blanking_and_return(void)
     assert(target == -300);
 }
 
+/* Feeds n reports of one target, 100 ms apart. */
+static void feed_n(tracker_t *tr, int16_t x, int16_t y, int n, uint64_t *now)
+{
+    ld2450_report_t r = one_target(x, y, 0);
+    for (int i = 0; i < n; ++i) {
+        tracker_feed(tr, &r, false, *now += 100 * MS);
+    }
+}
+
+static void test_median_and_confirm(void)
+{
+    tracker_cfg_t cfg = make_cfg();
+    tracker_t tr;
+    int32_t target = 999;
+    uint64_t now = 1000000U;
+
+    cfg.confirm_windows = 2U;
+    cfg.period_us = 500U * 1000U;
+
+    /* Median: 4 readings at 0 deg and 3 wild ones at 40 deg -> 0. */
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 0, 1000, 4, &now);
+    feed_n(&tr, 840, 1000, 3, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+
+    /* A brief lean: one window out at +26.6 deg, then back. No move. */
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    feed_n(&tr, 0, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    feed_n(&tr, 500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+
+    /* Opposite sides in consecutive windows never confirm. */
+    feed_n(&tr, -500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    feed_n(&tr, 500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+
+    /* A real move: two windows in a row on the same side -> move. */
+    feed_n(&tr, 520, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE);
+    assert((target >= 266) && (target <= 280));
+
+    /* Too few readings in between resets the confirmation. */
+    feed_n(&tr, -500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 270, &target, now) == TRACK_HOLD);
+    feed_n(&tr, -500, 1000, 1, &now);
+    now += 400 * MS;
+    assert(tracker_decide(&tr, 270, &target, now) == TRACK_HOLD);
+    feed_n(&tr, -500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 270, &target, now) == TRACK_HOLD);
+    feed_n(&tr, -500, 1000, 5, &now);
+    assert(tracker_decide(&tr, 270, &target, now) == TRACK_MOVE);
+    assert(target == -266);
+}
+
 int main(void)
 {
     test_bearing();
     test_pick();
     test_smoothing_and_deadband();
     test_blanking_and_return();
+    test_median_and_confirm();
     puts("Tracker tests passed.");
     return 0;
 }

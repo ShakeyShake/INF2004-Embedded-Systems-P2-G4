@@ -122,6 +122,7 @@ static tracker_cfg_t tracker_config(void)
     cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
     cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
     cfg.min_samples = TRACK_MIN_SAMPLES;
+    cfg.confirm_windows = TRACK_CONFIRM_WINDOWS;
     cfg.period_us = TRACK_PERIOD_MS * 1000U;
     cfg.settle_us = SETTLE_MS * 1000U;
     cfg.return_us = RETURN_CENTRE_MS * 1000U;

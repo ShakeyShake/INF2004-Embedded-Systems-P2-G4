@@ -86,8 +86,8 @@ void tracker_init(tracker_t *tracker, const tracker_cfg_t *cfg,
 
 void tracker_reset_window(tracker_t *tracker, uint64_t now_us)
 {
-    tracker->sum = 0;
     tracker->count = 0U;
+    tracker->streak = 0U;
     tracker->window_start_us = now_us;
     tracker->last_target_us = now_us;
 }
@@ -123,9 +123,30 @@ void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
         ++tracker->blanked;
         return;
     }
-    tracker->sum += tracker->last_bearing_ddeg;
-    ++tracker->count;
+    if (tracker->count < TRACKER_MAX_SAMPLES) {
+        tracker->window[tracker->count++] = tracker->last_bearing_ddeg;
+    }
     ++tracker->samples;
+}
+
+/* Median of the window (insertion sort of a copy; at most 32 values).
+ * For an even count the lower middle value is used.
+ */
+static int32_t window_median(const tracker_t *tracker)
+{
+    int32_t sorted[TRACKER_MAX_SAMPLES];
+    uint32_t n = tracker->count;
+
+    for (uint32_t i = 0U; i < n; ++i) {
+        int32_t value = tracker->window[i];
+        uint32_t j = i;
+        while ((j > 0U) && (sorted[j - 1U] > value)) {
+            sorted[j] = sorted[j - 1U];
+            --j;
+        }
+        sorted[j] = value;
+    }
+    return sorted[(n - 1U) / 2U];
 }
 
 tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
@@ -136,15 +157,31 @@ tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
     }
     tracker_action_t action = TRACK_HOLD;
     if (tracker->count >= tracker->cfg.min_samples) {
-        int64_t n = (int64_t)tracker->count;
-        int64_t half = n / 2;
-        int64_t avg = (tracker->sum >= 0) ? (tracker->sum + half) / n
-                                          : (tracker->sum - half) / n;
-        int32_t target = clamp32((int32_t)avg, tracker->cfg.limit_ddeg);
-        if (abs32(target - current_ddeg) > tracker->cfg.deadband_ddeg) {
-            *target_ddeg = target;
-            ++tracker->moves;
-            action = TRACK_MOVE;
+        int32_t target = clamp32(window_median(tracker),
+                                 tracker->cfg.limit_ddeg);
+        int32_t offset = target - current_ddeg;
+        if (abs32(offset) > tracker->cfg.deadband_ddeg) {
+            /* The same move must be seen in consecutive windows: same
+             * side of the current angle and close to the last candidate.
+             */
+            bool same_side = (offset > 0)
+                == ((tracker->pending_ddeg - current_ddeg) > 0);
+            bool close = abs32(target - tracker->pending_ddeg)
+                <= tracker->cfg.deadband_ddeg;
+            if ((tracker->streak > 0U) && same_side && close) {
+                ++tracker->streak;
+            } else {
+                tracker->streak = 1U;
+            }
+            tracker->pending_ddeg = target;
+            if (tracker->streak >= tracker->cfg.confirm_windows) {
+                tracker->streak = 0U;
+                *target_ddeg = target;
+                ++tracker->moves;
+                action = TRACK_MOVE;
+            }
+        } else {
+            tracker->streak = 0U;
         }
     } else if (tracker->cfg.return_enabled && !tracker->returned
                && ((now_us - tracker->last_target_us)
@@ -156,7 +193,9 @@ tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
             action = TRACK_RETURN;
         }
     }
-    tracker->sum = 0;
+    if (tracker->count < tracker->cfg.min_samples) {
+        tracker->streak = 0U;
+    }
     tracker->count = 0U;
     tracker->window_start_us = now_us;
     return action;
