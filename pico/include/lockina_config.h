@@ -22,6 +22,13 @@
 #define RADAR_BAUD               256000U
 #define RADAR_RX_RING_BYTES      1024U /* Week 6 Section 4 */
 #define RADAR_FAULT_MS           3000U /* no valid frame -> RADAR_FAULT */
+/* Radar 5V comes from the V+ (middle) pin of this servo header. The board
+ * runs from the VIN screw terminal, and VBUS is only live with USB in, so
+ * the radar can no longer use VBUS. V+ equals VIN on screw-terminal power
+ * (Robo Pico datasheet). The header's signal pin stays unconnected and
+ * the firmware never drives it (checked in servo.c).
+ */
+#define RADAR_POWER_SERVO_HEADER 12U
 
 /* ---- ST7789 240x240: SPI0, mode 3, no CS ---------------------------- */
 #define DISPLAY_SCK_PIN          6U
