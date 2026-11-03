@@ -51,17 +51,19 @@ scripts/build.ps1            Pico build
 Diagram: [LOCKINA_Diagrams_v5.drawio](LOCKINA_Diagrams_v5.drawio) (Fig 1,
 open in draw.io).
 
-**Power:** the Robo Pico runs from its green VIN screw terminal (3.6-6 V,
-USB-A lead from the power bank, check + and -). The XIAO has its own
-USB-C lead from the power bank's second output; only GND is shared. The
-laptop USB may stay plugged into the Pico for the console. VBUS is only
-live when USB is plugged in, so nothing is powered from VBUS.
+**Power:** one power bank cable into the Pico micro-USB powers
+everything. The servo and radar run from servo V+ (VUSB - 0.4 V, about
+4.6 V) and the XIAO from Pico VBUS through its 5V pin. Never plug the
+XIAO USB-C in while its VBUS wire is connected (two 5 V supplies would be
+joined): unplug that wire first. VBUS is only live while USB is plugged
+into the Pico, so this does not work on VIN screw-terminal power.
 
 | Part | Pico pins | Notes |
 | --- | --- | --- |
+| XIAO power | XIAO 5V -> Robo Pico VBUS | Unplug before using the XIAO USB-C. Never connect XIAO 3V3 |
 | XIAO link (UART0, 115200) | GP16 TX -> XIAO D7 (GPIO44), GP17 RX <- XIAO D6 (GPIO43) | Common ground |
 | LD2450 radar (UART1, 256000) | GP5 RX <- radar TX; GP4 left as input | Receive only: we never send it commands |
-| LD2450 radar power | Radar 5V -> V+ (middle) pin of servo header GP12; radar GND -> Grove 3 GND | V+ = VIN on screw-terminal power. GP12 signal pin empty; firmware never drives GP12 (`RADAR_POWER_SERVO_HEADER`). Add about 470 uF across radar 5V/GND |
+| LD2450 radar power | Radar 5V -> V+ (middle) pin of servo header GP12; radar GND -> Grove 3 GND | About 4.6 V (VUSB - 0.4 V), below the radar's 5 V rating. GP12 signal pin empty; firmware never drives GP12 (`RADAR_POWER_SERVO_HEADER`). Add about 470 uF across radar 5V/GND |
 | ST7789 240x240 (SPI0, mode 3) | SCK GP6, MOSI GP7, RES GP19, DC GP28 | VBAT-sense jumper on GP28 must be open |
 | TTP223 touch | GP27 | Active high, 3V3 only |
 | Buttons A / B | GP20 / GP21 | Onboard |
@@ -144,7 +146,7 @@ lists them): `s1`..`s8`, `p1`..`p8`. Each prints one line
 
 - Servo tests (S7, P1, P8) ask for `y` before anything moves and start
   small and slow.
-- P1 and P8 must run with the power bank on the VIN screw terminal (servo current). The laptop USB can stay plugged in for the console.
+- P1 and P8 must run on the power bank (servo current). With the power bank in the Pico micro-USB the laptop console is not available.
 - P7 writes only the last 4 KB flash sector.
 
 ## Adding your part
@@ -176,10 +178,11 @@ preview, not ACKed, about 3 s per preview at 115200).
 | Item | Why open | How to close it |
 | --- | --- | --- |
 | P1 servo + radar | Needs the power bank | Switch to the power bank, flash `lockina_selftest`, type `p1`, answer `y`. Record the `TEST P1` line |
-| P8 servo power soak (NFR15) | Needs the power bank | Same, type `p8`. If the board resets, the next boot reports it. Measure VIN and servo V+ (>= 4.0 V; the radar shares V+) with a meter during the run |
+| P8 servo power soak (NFR15) | Needs the power bank | Same, type `p8`. If the board resets, the next boot reports it. Measure VBUS and servo V+ (>= 4.0 V; the radar shares V+) with a meter during the run |
 | Tilt servo | Stalls loudly at 1500 us against the bracket | Fix the bracket so the head moves freely, then set `SERVO_TILT_ENABLED 1`, run S7 on GP14 with small moves and set the range (`TODO(confirm)` in config) |
 | Gesture right-to-left and bottom-to-top mapping | Only left-to-right and top-to-bottom were waved in S5 | Run `s5`, wave the other two ways, update the two `TODO(confirm)` lines |
 | P3 against a logic analyser | Software timing only so far | Probe GP27 (touch) and GP1 (marker) during `p3` |
 | Web page `/last.jpg` | XIAO had no Wi-Fi in the lab | Fill `secrets.h`, open `http://<ip>/last.jpg` after a photo |
-| Radar on the servo V+ rail | Moved from VBUS on 2026-11-03; servo current can dip V+ | Run `p1`: radar frames lost while the servo moves should stay 0 |
+| Radar on the servo V+ rail | Moved from VBUS on 2026-11-03: about 4.6 V, shared with the servo | Check `radar ~11 fps` on screen, then run `p1`: radar frames lost while the servo moves should stay 0 |
+| XIAO powered from Pico VBUS | Wired 2026-11-03 | Check `link UP` on screen and take a photo; P8 shows whether one USB cable carries everything |
 | Protocol types 0x70-0x72 | Our additions | Review with Belle and the Week 6 owner |
