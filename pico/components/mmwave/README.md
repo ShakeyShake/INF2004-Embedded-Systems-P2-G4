@@ -11,14 +11,18 @@ Disconnect USB before changing wires. On the Maker Pi Pico carrier:
 
 | Radar signal | Carrier connection |
 | --- | --- |
-| 5V | VBUS header (USB 5 V) |
+| 5V | V+ (middle) pin of servo header GP12 (see note below) |
 | GND | GND |
 | RX | GP4 (UART1 TX; left as an input by this receive-only test) |
 | TX | GP5 (UART1 RX) |
 
+Since 2026-11-03 the Robo Pico runs from its VIN screw terminal, and VBUS
+has no power without USB, so the radar 5V moved to servo header GP12 V+
+(equal to VIN). The firmware never drives GP12. See docs/INTEGRATION.md.
+
 Use the printed sensor signal labels, not cable colors. Grove 3 provides
 GP4, GP5 and GND, but its power contact is 3V3. Leave that 3V3 contact
-unconnected and use a separate VBUS jumper for radar 5V. Direct header
+unconnected and use a separate jumper from servo header GP12 V+ for radar 5V. Direct header
 jumpers are also suitable. Leave PA9, 3V, DP and DM unconnected.
 
 The LD2450 requires a 5 V supply capable of more than 200 mA and uses
