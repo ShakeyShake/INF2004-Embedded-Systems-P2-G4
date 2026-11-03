@@ -16,9 +16,9 @@ Disconnect USB before changing wires. On the Maker Pi Pico carrier:
 | RX | GP4 (UART1 TX; left as an input by this receive-only test) |
 | TX | GP5 (UART1 RX) |
 
-Since 2026-11-03 the Robo Pico runs from its VIN screw terminal, and VBUS
-has no power without USB, so the radar 5V moved to servo header GP12 V+
-(equal to VIN). The firmware never drives GP12. See docs/INTEGRATION.md.
+Since 2026-11-03 the radar 5V comes from servo header GP12 V+ (about
+4.6 V on micro-USB power) and VBUS powers the XIAO. The firmware never
+drives GP12. See docs/INTEGRATION.md.
 
 Use the printed sensor signal labels, not cable colors. Grove 3 provides
 GP4, GP5 and GND, but its power contact is 3V3. Leave that 3V3 contact
