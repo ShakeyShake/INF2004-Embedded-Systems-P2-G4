@@ -8,6 +8,14 @@
 
 #define SERVO_PERIOD_US 20000U  /* 50 Hz */
 
+/* The radar takes its 5V from the V+ pin of this header; its signal pin
+ * must never carry a servo pulse.
+ */
+_Static_assert(SERVO_PAN_PIN != RADAR_POWER_SERVO_HEADER,
+               "pan servo pin is the radar power header");
+_Static_assert(SERVO_TILT_PIN != RADAR_POWER_SERVO_HEADER,
+               "tilt servo pin is the radar power header");
+
 typedef struct {
     bool attached;
     unsigned int pin;
@@ -66,6 +74,9 @@ void servo_attach(servo_channel_t channel, unsigned int pin,
                   const servo_cal_t *cal)
 {
     channel_t *ch = &channels[channel];
+    if (pin == RADAR_POWER_SERVO_HEADER) {
+        return; /* radar power header, see lockina_config.h */
+    }
     uint slice = pwm_gpio_to_slice_num(pin);
 
     ch->pin = pin;
