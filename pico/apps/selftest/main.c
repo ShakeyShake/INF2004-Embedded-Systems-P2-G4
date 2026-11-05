@@ -257,6 +257,7 @@ static void print_menu(void)
         printf("  %-3s %s\n", tests[i]->id, tests[i]->title);
     }
     puts("  status  module counters    stop  abort the running test");
+    puts("  gesture live gesture monitor; A clears counts, B finishes");
     puts("  trim N  move the pan centre by N us (-50..50) and hold it");
     puts("  pan N   turn pan to N degrees from centre (-45..45)");
     puts("  tilt N  step the tilt hold pulse by N us (-50..50, lower = up)");
@@ -413,6 +414,10 @@ static void handle_line(const char *text_line, uint64_t now)
     }
     if (st_line_is(text_line, "help") || st_line_is(text_line, "h")) {
         print_menu();
+        return;
+    }
+    if (st_line_is(text_line, "gesture")) {
+        start_test(&st_gesture_live, now);
         return;
     }
     if (strncmp(text_line, "trim ", 5U) == 0) {

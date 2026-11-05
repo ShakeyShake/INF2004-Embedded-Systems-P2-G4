@@ -85,6 +85,7 @@ void st_centre_servos(void);
 /* ---- Tests ------------------------------------------------------------ */
 extern const st_test_t st_s1, st_s2, st_s3, st_s4, st_s5, st_s6, st_s7,
     st_s8;
+extern const st_test_t st_gesture_live;
 extern const st_test_t st_p1, st_p2, st_p3, st_p4, st_p5, st_p6, st_p7,
     st_p8;
 

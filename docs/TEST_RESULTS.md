@@ -43,3 +43,25 @@ confirmed by the person at the desk.
 - Servo supply voltages for NFR15 (VBUS >= 4.5 V, servo V+ >= 4.0 V) need a
   meter or scope during P8.
 - P3 software times should be checked once against a logic analyser on GP1.
+
+## Gesture direction verification (2026-11-05)
+
+Olivia verified all four interpreted directions with the sensor fixed in
+its tested mounting. Physical movement maps to raw sensor directions as
+follows:
+
+| Physical hand movement | Raw sensor direction |
+| --- | --- |
+| Left-to-right | DOWN |
+| Right-to-left | UP |
+| Top-to-bottom | LEFT |
+| Bottom-to-top | RIGHT |
+
+The final live-monitor run on the updated self-test firmware lasted
+73.582 s and recorded 11 events: right 2, left 5, down 2, up 2, other 0,
+with 0 I2C errors. Olivia confirmed the displayed labels correct. Counts
+are sensor events, not physical-pass accuracy scores; accuracy and false
+triggers were not quantified. Gesture INT remains active low and production
+nudges remain disabled.
+
+Local recording: `logs/olivia_gesture_retest_20261105.log` (gitignored).

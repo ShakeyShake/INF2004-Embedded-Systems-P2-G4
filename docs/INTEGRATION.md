@@ -186,3 +186,17 @@ preview, not ACKed, about 3 s per preview at 115200).
 | Radar on the servo V+ rail | Moved from VBUS on 2026-11-03: about 4.6 V, shared with the servo | Check `radar ~11 fps` on screen, then run `p1`: radar frames lost while the servo moves should stay 0 |
 | XIAO powered from Pico VBUS | Wired 2026-11-03 | Check `link UP` on screen and take a photo; P8 shows whether one USB cable carries everything |
 | Protocol types 0x70-0x72 | Our additions | Review with Belle and the Week 6 owner |
+
+## Gesture direction verification (2026-11-05)
+
+For the sensor mounting tested by Olivia, physical left-to-right reports
+raw DOWN, right-to-left reports UP, top-to-bottom reports LEFT, and
+bottom-to-top reports RIGHT. The configuration maps those sensor axes to
+the user's directions. Keep the same sensor orientation for this mapping.
+
+Build the self-test firmware with `scripts/build.ps1 -Test selftest`. At
+the USB self-test menu, type `gesture` for the untimed live monitor. The
+screen and log show interpreted directions alongside raw masks. A saves
+and clears counts; B finishes. USB `clear`, `done`, and `stop` are also
+available. Servos are inactive during this monitor. Event counts are not
+physical-pass accuracy scores. Production gesture nudges remain disabled.

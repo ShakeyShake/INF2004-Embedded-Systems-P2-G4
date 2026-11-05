@@ -64,13 +64,14 @@
 #define GESTURE_INT_ACTIVE_LOW   1
 /* The sensor stands upright on its edge facing the user, so its axes are
  * turned and mirrored. Sensor bit reported for each hand movement as the
- * user sees it. S5 measured left->right and top->bottom; the other two
- * are the opposites and are not yet measured.
+ * user sees it. All four directions observed in separate S5 recordings
+ * on 2026-11-05 with the sensor fixed in its current mounting. Detection
+ * accuracy per pass and false triggers still need validation.
  */
 #define GESTURE_USER_LEFT_TO_RIGHT  GR10_DOWN
-#define GESTURE_USER_RIGHT_TO_LEFT  GR10_UP     /* TODO(confirm) */
-#define GESTURE_USER_TOP_TO_BOTTOM  GR10_RIGHT
-#define GESTURE_USER_BOTTOM_TO_TOP  GR10_LEFT   /* TODO(confirm) */
+#define GESTURE_USER_RIGHT_TO_LEFT  GR10_UP
+#define GESTURE_USER_TOP_TO_BOTTOM  GR10_LEFT
+#define GESTURE_USER_BOTTOM_TO_TOP  GR10_RIGHT
 
 /* ---- Buzzer and RGB LEDs (onboard) ---------------------------------- */
 #define BUZZER_PIN               22U   /* board mute switch must be off */

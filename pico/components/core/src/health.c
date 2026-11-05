@@ -146,8 +146,8 @@ void health_print_unconfirmed(void)
     printf("  pan servo GP%u, direction and centre (run S7); tilt GP%u %s\n",
            SERVO_PAN_PIN, SERVO_TILT_PIN,
            SERVO_TILT_ENABLED ? "enabled" : "disabled");
-    puts("  gesture right-to-left and bottom-to-top mapping (S5 measured "
-         "only left-to-right and top-to-bottom)");
+    puts("  gesture accuracy per pass and false triggers "
+         "(direction mappings measured 2026-11-05)");
     printf("  tilt limit +/-%d ddeg; radar offset %d ddeg, sign %d\n",
            SERVO_TILT_LIMIT_DDEG, RADAR_TO_PAN_OFFSET_DDEG,
            RADAR_TO_PAN_SIGN);

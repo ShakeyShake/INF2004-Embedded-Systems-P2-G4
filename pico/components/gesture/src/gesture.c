@@ -119,3 +119,14 @@ const char *gesture_name(uint16_t mask)
     if ((mask & GR10_HOVER) != 0U)         { return "HOVER"; }
     return "OTHER";
 }
+
+const char *gesture_user_name(uint16_t mask)
+{
+    switch (mask) {
+    case GESTURE_USER_LEFT_TO_RIGHT: return "LEFT_TO_RIGHT";
+    case GESTURE_USER_RIGHT_TO_LEFT: return "RIGHT_TO_LEFT";
+    case GESTURE_USER_TOP_TO_BOTTOM: return "TOP_TO_BOTTOM";
+    case GESTURE_USER_BOTTOM_TO_TOP: return "BOTTOM_TO_TOP";
+    default: return "UNMAPPED";
+    }
+}
