@@ -14,6 +14,10 @@ confirmed by the person at the desk.
 
 ## Single-component tests
 
+The rows below record the dated original runs. The S5 raw vertical-direction
+observation from 2026-10-28 is superseded for the current mounting by the
+2026-11-05 gesture verification below.
+
 | ID | Checks | Pass criterion | Result | Date / log |
 | --- | --- | --- | --- | --- |
 | S1 | ST7789: 5 colour fills at 15.6 and 31.25 MHz SPI (62.5 MHz blanked the screen); time per full frame and per 240x20 strip; colour bars and text at each clock | Measured. Person confirms which clocks look clean; the highest clean clock goes in `DISPLAY_SPI_HZ` | MEASURED. 15.6 MHz: 63.5 ms/frame, 5.3 ms/strip. 31.25 MHz: 33.9 ms/frame, 2.8 ms/strip. 62.5 MHz: 19.5 ms/frame but left the screen blank until reboot. Kept 31.25 MHz; bars not individually checked by eye | 2026-10-28, selftest_1.log |
@@ -47,15 +51,22 @@ confirmed by the person at the desk.
 ## Gesture direction verification (2026-11-05)
 
 Olivia verified all four interpreted directions with the sensor fixed in
-its tested mounting. Physical movement maps to raw sensor directions as
-follows:
+its tested mounting. Left-to-right means RIGHT to the user. The sensor is
+mounted sideways, so its raw direction names differ from the interpreted
+directions after the software mapping:
 
-| Physical hand movement | Raw sensor direction |
-| --- | --- |
-| Left-to-right | DOWN |
-| Right-to-left | UP |
-| Top-to-bottom | LEFT |
-| Bottom-to-top | RIGHT |
+| Physical hand movement | Interpreted direction | Raw sensor reading (before mapping) |
+| --- | --- | --- |
+| Left-to-right | RIGHT | DOWN |
+| Right-to-left | LEFT | UP |
+| Top-to-bottom | DOWN | LEFT |
+| Bottom-to-top | UP | RIGHT |
+
+The live monitor spells out the interpreted movement: `LEFT_TO_RIGHT`
+means RIGHT, `RIGHT_TO_LEFT` means LEFT, `TOP_TO_BOTTOM` means DOWN, and
+`BOTTOM_TO_TOP` means UP. The raw reading is retained separately for
+diagnostics; raw DOWN on a left-to-right pass does not mean the corrected
+software labels that pass as DOWN.
 
 The final live-monitor run on the updated self-test firmware lasted
 73.582 s and recorded 11 events: right 2, left 5, down 2, up 2, other 0,

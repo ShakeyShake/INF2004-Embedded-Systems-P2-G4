@@ -180,7 +180,6 @@ preview, not ACKed, about 3 s per preview at 115200).
 | P1 servo + radar | Needs the power bank | Switch to the power bank, flash `lockina_selftest`, type `p1`, answer `y`. Record the `TEST P1` line |
 | P8 servo power soak (NFR15) | Needs the power bank | Same, type `p8`. If the board resets, the next boot reports it. Measure VBUS and servo V+ (>= 4.0 V; the radar shares V+) with a meter during the run |
 | Tilt servo | Stalls loudly at 1500 us against the bracket | Fix the bracket so the head moves freely, then set `SERVO_TILT_ENABLED 1`, run S7 on GP14 with small moves and set the range (`TODO(confirm)` in config) |
-| Gesture right-to-left and bottom-to-top mapping | Only left-to-right and top-to-bottom were waved in S5 | Run `s5`, wave the other two ways, update the two `TODO(confirm)` lines |
 | P3 against a logic analyser | Software timing only so far | Probe GP27 (touch) and GP1 (marker) during `p3` |
 | Web page `/last.jpg` | XIAO had no Wi-Fi in the lab | Fill `secrets.h`, open `http://<ip>/last.jpg` after a photo |
 | Radar on the servo V+ rail | Moved from VBUS on 2026-11-03: about 4.6 V, shared with the servo | Check `radar ~11 fps` on screen, then run `p1`: radar frames lost while the servo moves should stay 0 |
@@ -189,10 +188,12 @@ preview, not ACKed, about 3 s per preview at 115200).
 
 ## Gesture direction verification (2026-11-05)
 
-For the sensor mounting tested by Olivia, physical left-to-right reports
-raw DOWN, right-to-left reports UP, top-to-bottom reports LEFT, and
-bottom-to-top reports RIGHT. The configuration maps those sensor axes to
-the user's directions. Keep the same sensor orientation for this mapping.
+All four directions, including right-to-left and bottom-to-top, were
+verified by Olivia. For the tested mounting, the software interprets
+left-to-right as RIGHT, right-to-left as LEFT, top-to-bottom as DOWN, and
+bottom-to-top as UP. The sideways sensor's raw readings are DOWN, UP,
+LEFT, and RIGHT respectively; configuration maps those sensor axes to the
+user's directions. Keep the same sensor orientation for this mapping.
 
 Build the self-test firmware with `scripts/build.ps1 -Test selftest`. At
 the USB self-test menu, type `gesture` for the untimed live monitor. The
