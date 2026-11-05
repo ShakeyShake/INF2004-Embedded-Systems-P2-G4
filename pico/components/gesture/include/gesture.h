@@ -27,5 +27,7 @@ bool gesture_int_level(void);
 void gesture_set_period_ms(uint32_t period_ms);
 gesture_stats_t gesture_stats(void);
 const char *gesture_name(uint16_t mask);
+/* User's hand direction for this mounting; UNMAPPED for other masks. */
+const char *gesture_user_name(uint16_t mask);
 
 #endif

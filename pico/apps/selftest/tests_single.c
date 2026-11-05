@@ -374,9 +374,10 @@ static void s5_event(const event_t *event, uint64_t now)
     if (!matched) {
         ++s5.other[s5.phase];
     }
-    st_log("gesture %s (0x%04X) int_now=%d", gesture_name(event->arg),
-           event->arg, gesture_int_level() ? 1 : 0);
-    st_text(2U, "%s", gesture_name(event->arg));
+    st_log("gesture %s (0x%04X) int_now=%d user=%s", gesture_name(event->arg),
+           event->arg, gesture_int_level() ? 1 : 0,
+           gesture_user_name(event->arg));
+    st_text(2U, "%s", gesture_user_name(event->arg));
 }
 
 static const char *s5_top(unsigned int phase)
@@ -432,6 +433,124 @@ static bool s5_step(uint64_t now)
 
 const st_test_t st_s5 = {"S5", "Gesture: probe, 30 s of waves, INT level",
                          false, s5_start, s5_step, s5_event, NULL, NULL};
+
+/* Live gesture monitor: operator-paced, with no direction prompts/timer.
+ * Counts describe interpreted sensor events, not physical pass accuracy.
+ */
+static struct {
+    uint64_t start_us;
+    uint64_t next_status_us;
+    uint32_t counts[4]; /* user's right, left, down, up */
+    uint32_t other;
+    uint32_t total;
+    uint32_t start_errors;
+    bool finished;
+} gl;
+
+static void gl_report(uint64_t now)
+{
+    gesture_stats_t g = gesture_stats();
+    st_result("GL", g.present ? "MEASURED" : "FAIL",
+              "duration_ms=%" PRIu32 " events=%" PRIu32
+              " right=%" PRIu32 " left=%" PRIu32 " down=%" PRIu32
+              " up=%" PRIu32 " other=%" PRIu32 " i2c_errors=%" PRIu32,
+              st_ms(gl.start_us, now), gl.total, gl.counts[0], gl.counts[1],
+              gl.counts[2], gl.counts[3], gl.other,
+              g.i2c_errors - gl.start_errors);
+}
+
+static void gl_counts(void)
+{
+    st_text(4U, "Events %" PRIu32, gl.total);
+    st_text(5U, "Right %" PRIu32 " Left %" PRIu32,
+            gl.counts[0], gl.counts[1]);
+    st_text(6U, "Down %" PRIu32 " Up %" PRIu32,
+            gl.counts[2], gl.counts[3]);
+}
+
+static void gl_clear(uint64_t now)
+{
+    memset(&gl, 0, sizeof(gl));
+    gl.start_us = now;
+    gl.start_errors = gesture_stats().i2c_errors;
+    st_text(2U, "Waiting for gesture");
+    st_text(3U, "raw --");
+    gl_counts();
+    st_log("GESTURE_LIVE cleared; counts are sensor events, not pass scores");
+}
+
+static void gl_start(uint64_t now)
+{
+    servo_detach(SERVO_PAN);
+    servo_detach(SERVO_TILT);
+    st_text(0U, "Gesture live");
+    st_text(1U, "A clear  B finish");
+    gl_clear(now);
+    st_action("Wave at your own pace. Read the interpreted direction and "
+              "counts on screen. A or 'clear' saves and clears counts; "
+              "B, 'done' or 'stop' finishes. Servos are inactive.");
+}
+
+static bool gl_step(uint64_t now)
+{
+    if (now >= gl.next_status_us) {
+        gl.next_status_us = now + 1000000U;
+        st_text(7U, "radar %" PRIu32 " fps err %" PRIu32,
+                radar_stats().fps,
+                gesture_stats().i2c_errors - gl.start_errors);
+    }
+    return gl.finished;
+}
+
+static void gl_event(const event_t *event, uint64_t now)
+{
+    if (event->type == EV_BUTTON_PRESS) {
+        if (event->arg == BUTTON_A) {
+            gl_report(now);
+            gl_clear(now);
+        } else if (event->arg == BUTTON_B) {
+            gl.finished = true;
+        }
+        return;
+    }
+    if (event->type != EV_GESTURE) {
+        return;
+    }
+    switch (event->arg) {
+    case GESTURE_USER_LEFT_TO_RIGHT: ++gl.counts[0]; break;
+    case GESTURE_USER_RIGHT_TO_LEFT: ++gl.counts[1]; break;
+    case GESTURE_USER_TOP_TO_BOTTOM: ++gl.counts[2]; break;
+    case GESTURE_USER_BOTTOM_TO_TOP: ++gl.counts[3]; break;
+    default: ++gl.other; break;
+    }
+    ++gl.total;
+    st_text(2U, "%s", gesture_user_name(event->arg));
+    st_text(3U, "raw %s 0x%04X", gesture_name(event->arg), event->arg);
+    gl_counts();
+    st_log("GESTURE_LIVE event=%" PRIu32 " user=%s raw=%s mask=0x%04X",
+           gl.total, gesture_user_name(event->arg), gesture_name(event->arg),
+           event->arg);
+}
+
+static void gl_line(const char *line, uint64_t now)
+{
+    if (st_line_is(line, "clear")) {
+        gl_report(now);
+        gl_clear(now);
+    } else if (st_line_is(line, "done")) {
+        gl.finished = true;
+    }
+}
+
+static void gl_stop(void)
+{
+    gl_report(time_us_64());
+}
+
+const st_test_t st_gesture_live = {
+    "GL", "Gesture live (no timer)", false,
+    gl_start, gl_step, gl_event, gl_line, gl_stop
+};
 
 /* ======================================================================
  * S6 Radar: 10 s of frames, errors and live targets.
