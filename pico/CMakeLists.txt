@@ -90,3 +90,8 @@ if(EXISTS ${LOCKINA_ROOT}/apps/base_demo/main.c)
     file(GLOB BASE_SOURCES ${LOCKINA_ROOT}/apps/base_demo/*.c)
     lockina_add_app(lockina_base_demo ${BASE_SOURCES})
 endif()
+
+lockina_add_app(lockina_ui_preview
+    ${LOCKINA_ROOT}/apps/ui_preview/main.c
+    ${LOCKINA_ROOT}/components/display/src/session_ui.c
+)
