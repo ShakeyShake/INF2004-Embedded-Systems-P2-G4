@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
@@ -58,6 +59,22 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
                                  (int32_t)ll_get_u32(&frame->payload[1]),
                                  ll.now_us);
         break;
+
+    case LL_NOTIFY_STATUS: {
+        static const char *const status_names[] = {
+            "QUEUED", "SENT", "FAILED"
+        };
+
+        if (frame->len != 5U || frame->payload[4] > 2U) {
+            printf("TELEGRAM: invalid status reply\n");
+            break;
+        }
+
+        printf("TELEGRAM: episode %lu %s\n",
+               (unsigned long)ll_get_u32(frame->payload),
+               status_names[frame->payload[4]]);
+        break;
+    }
     case LL_THUMB_DATA: {
         uint16_t pixels[LL_THUMB_PER_FRAME];
         uint8_t count = 0U;
@@ -171,6 +188,21 @@ uint8_t link_request_capture(void)
     }
     next_req_id = (uint8_t)((next_req_id == 255U) ? 1U : next_req_id + 1U);
     return req;
+}
+
+bool link_request_notify_absence(uint32_t episode_id)
+{
+    uint8_t payload[4];
+    const uint8_t req = next_req_id;
+    ll_put_u32(payload, episode_id);
+
+    if (!ll_link_send(&ll, LL_NOTIFY_ABSENCE, req, payload,
+                      sizeof(payload))) {
+        return false;
+    }
+
+    next_req_id = (uint8_t)((req == 255U) ? 1U : req + 1U);
+    return true;
 }
 
 link_stats_t link_stats(void)

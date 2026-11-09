@@ -41,6 +41,7 @@ bool link_send_motion(bool start);
  * be queued, else the request ID (1..255).
  */
 uint8_t link_request_capture(void);
+bool link_request_notify_absence(uint32_t episode_id);
 link_stats_t link_stats(void);
 void link_reset_stats(void);
 
