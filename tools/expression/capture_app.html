@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOCKINA Expression Capture</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #6b7280;
+    --line: #e4e7ec; --good: #16a34a;
+    --happy: #f59e0b; --neutral: #3b82f6; --upset: #8b5cf6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 14px; }
+  .sub code { background: #eceef2; padding: 1px 6px; border-radius: 5px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  label.field { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+  input[type=text] { font-size: 15px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; width: 240px; }
+  .overall { flex: 1; min-width: 240px; }
+  .overall .num { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .bar { height: 10px; background: #edf0f4; border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; border-radius: 99px; transition: width .3s; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 18px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px;
+          border-top: 6px solid var(--c); display: flex; flex-direction: column; gap: 12px; }
+  .card h2 { margin: 0; font-size: 22px; text-transform: capitalize; }
+  .card .hint { color: var(--muted); font-size: 13px; min-height: 34px; }
+  .card .count { font-size: 34px; font-weight: 700; }
+  .card .count small { font-size: 16px; color: var(--muted); font-weight: 500; }
+  .card .done { color: var(--good); font-weight: 600; font-size: 13px; }
+  .btn { border: 0; border-radius: 10px; padding: 11px 16px; font-size: 15px; font-weight: 600; cursor: pointer;
+         background: #e9ecf1; color: var(--text); }
+  .btn:hover { filter: brightness(.96); }
+  .btn.primary { background: var(--c, #1d2330); color: #fff; }
+  .btn.on { background: #dc2626; color: #fff; }
+  .btn.primary kbd { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.45); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .tips { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0; padding-left: 18px; }
+  kbd { background: #eceef2; border: 1px solid #d8dce3; border-bottom-width: 2px; border-radius: 5px;
+        padding: 0 6px; font-size: 12px; font-family: inherit; }
+
+  /* capture screen */
+  #capture { display: none; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .tag { display: inline-block; background: var(--c); color: #fff; border-radius: 99px; padding: 6px 16px;
+         font-size: 20px; font-weight: 700; text-transform: capitalize; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; }
+  .stage { position: relative; background: #000; border-radius: 16px; overflow: hidden; aspect-ratio: 4 / 3; }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .guide { position: absolute; left: 50%; top: 47%; width: 38%; height: 66%; transform: translate(-50%, -50%);
+           border: 3px dashed rgba(255,255,255,.75); border-radius: 50%; pointer-events: none; }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .countdown { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+               font-size: 120px; font-weight: 800; color: #fff; text-shadow: 0 4px 20px rgba(0,0,0,.6); }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  .big { font-size: 64px; font-weight: 800; line-height: 1; }
+  .big small { font-size: 22px; color: var(--muted); font-weight: 600; }
+  .visit { color: var(--muted); font-size: 14px; }
+  .prompt { font-size: 15px; line-height: 1.5; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .thumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; transform: scaleX(-1); }
+  .banner { display: none; background: #dcfce7; color: #166534; border-radius: 10px; padding: 10px 12px;
+            font-size: 14px; font-weight: 600; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1d2330; color: #fff;
+           padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .big { font-size: 48px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- home -->
+  <section id="home">
+    <h1>LOCKINA expression capture</h1>
+    <p class="sub">Photos save to <code id="folder">...</code></p>
+
+    <div class="panel row">
+      <label class="field">Session (lighting / place)
+        <input id="session" type="text" placeholder="e.g. desk_day">
+      </label>
+      <div class="overall">
+        <div class="num" id="overallText">Overall</div>
+        <div class="bar"><div id="overallBar" style="background:#1d2330"></div></div>
+      </div>
+    </div>
+
+    <div class="cards" id="cards"></div>
+
+    <div class="panel">
+      <ul class="tips">
+        <li>New session name each time the lighting or place changes: daytime, night lamp, different room.</li>
+        <li>Move a little between photos: tilt, turn, lean closer and further. Vary how strong the expression is.</li>
+        <li>On the capture screen: <kbd>Space</kbd> take photo, <kbd>A</kbd> auto mode, <kbd>Z</kbd> undo, <kbd>Esc</kbd> back.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- capture -->
+  <section id="capture">
+    <div class="top">
+      <button class="btn" id="back">&larr; All expressions</button>
+      <span class="tag" id="capTag">happy</span>
+    </div>
+    <div class="layout">
+      <div class="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="guide"></div>
+        <div class="countdown" id="countdown">3</div>
+        <div class="flash" id="flash"></div>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <div class="big"><span id="capCount">0</span><small> / <span id="capTarget">300</span></small></div>
+          <div class="bar" style="margin:12px 0 8px"><div id="capBar"></div></div>
+          <div class="visit" id="visit">+0 this visit</div>
+        </div>
+        <div class="banner" id="banner">Target reached. Extra photos still help.</div>
+        <div class="prompt" id="capPrompt"></div>
+        <button class="btn primary" id="shoot">Take photo <kbd>Space</kbd></button>
+        <button class="btn" id="auto">Auto every 0.5 s <kbd>A</kbd></button>
+        <button class="btn" id="undo">Undo last <kbd>Z</kbd></button>
+        <div class="thumbs" id="thumbs"></div>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+<canvas id="canvas" hidden></canvas>
+
+<script>
+const PROMPTS = {
+  happy:   "Smile. Mix small smiles, big smiles, teeth and no teeth.",
+  neutral: "Relaxed face, like you're reading or studying. Not blank-staring at the lens.",
+  upset:   "Upset: frown, sad mouth, brows pulled together. Both count as one class."
+};
+const COLORS = { happy: "var(--happy)", neutral: "var(--neutral)", upset: "var(--upset)" };
+const AUTO_MS = 500;
+
+let state = { classes: [], counts: {}, target: 300, folder: "" };
+let current = null, visit = 0, autoTimer = null, busy = false, stream = null;
+const $ = id => document.getElementById(id);
+
+function toast(msg) {
+  $("toast").textContent = msg; $("toast").style.opacity = 1;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").style.opacity = 0, 2200);
+}
+
+function sessionName() {
+  // server rejects anything outside [a-z0-9_-]
+  return ($("session").value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "default");
+}
+
+async function refresh() {
+  try {
+    state = await (await fetch("/status")).json();
+  } catch (e) { toast("Notebook server not reachable - is the cell still running?"); return; }
+  $("folder").textContent = state.folder;
+  renderHome();
+  if (current) renderCapture();
+}
+
+function renderHome() {
+  const cards = $("cards"); cards.innerHTML = "";
+  let total = 0;
+  for (const c of state.classes) {
+    const n = state.counts[c] || 0; total += Math.min(n, state.target);
+    const pct = Math.min(100, Math.round(100 * n / state.target));
+    const el = document.createElement("div");
+    el.className = "card"; el.style.setProperty("--c", COLORS[c]);
+    el.innerHTML = `<h2>${c}</h2>
+      <div class="hint">${PROMPTS[c]}</div>
+      <div class="count">${n}<small> / ${state.target}</small></div>
+      <div class="bar"><div style="width:${pct}%;background:${COLORS[c]}"></div></div>
+      ${n >= state.target ? '<div class="done">Done</div>' : `<div class="hint" style="min-height:0">${pct}% done</div>`}
+      <button class="btn primary">Take ${c} photos</button>`;
+    el.querySelector("button").onclick = () => openCapture(c);
+    cards.appendChild(el);
+  }
+  const goal = state.target * state.classes.length;
+  $("overallText").textContent = `Overall: ${total} / ${goal} (${Math.round(100 * total / goal)}%)`;
+  $("overallBar").style.width = `${Math.min(100, 100 * total / goal)}%`;
+}
+
+function renderCapture() {
+  const n = state.counts[current] || 0;
+  $("capCount").textContent = n;
+  $("capTarget").textContent = state.target;
+  $("capBar").style.width = `${Math.min(100, 100 * n / state.target)}%`;
+  $("capBar").style.background = COLORS[current];
+  $("visit").textContent = `+${visit} this visit (session: ${sessionName()})`;
+  $("banner").style.display = n >= state.target ? "block" : "none";
+}
+
+async function openCapture(label) {
+  current = label; visit = 0; $("thumbs").innerHTML = "";
+  document.documentElement.style.setProperty("--c", COLORS[label]);
+  $("capTag").textContent = label;
+  $("capPrompt").textContent = PROMPTS[label];
+  $("home").style.display = "none"; $("capture").style.display = "block";
+  renderCapture();
+  if (!stream) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+      $("video").srcObject = stream;
+    } catch (e) { toast("Camera blocked - allow camera access for this page"); }
+  }
+}
+
+function closeCapture() {
+  stopAuto(); current = null;
+  $("capture").style.display = "none"; $("home").style.display = "block";
+  // release the webcam light when idle on the home screen
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  refresh();
+}
+
+async function shoot() {
+  if (!current || busy || !stream) return;
+  const v = $("video");
+  if (!v.videoWidth) return;
+  busy = true;
+  const cv = $("canvas"); cv.width = v.videoWidth; cv.height = v.videoHeight;
+  // saved unmirrored - preview is mirrored, the xiao camera is not
+  cv.getContext("2d").drawImage(v, 0, 0);
+  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.92));
+  try {
+    const res = await fetch(`/save?label=${current}&session=${sessionName()}`, { method: "POST", body: blob });
+    if (!res.ok) throw new Error(await res.text());
+    const j = await res.json();
+    state.counts[current] = j.count; visit++;
+    $("flash").style.opacity = .7; setTimeout(() => $("flash").style.opacity = 0, 80);
+    const img = document.createElement("img"); img.src = URL.createObjectURL(blob);
+    $("thumbs").prepend(img);
+    while ($("thumbs").children.length > 8) $("thumbs").lastChild.remove();
+    renderCapture();
+  } catch (e) { stopAuto(); toast("Save failed: " + e.message); }
+  busy = false;
+}
+
+async function undo() {
+  if (!current || visit === 0) { toast("Nothing to undo from this visit"); return; }
+  const res = await fetch(`/undo?label=${current}&session=${sessionName()}`, { method: "POST" });
+  if (!res.ok) { toast("Undo failed"); return; }
+  const j = await res.json();
+  state.counts[current] = j.count; visit--;
+  if ($("thumbs").firstChild) $("thumbs").firstChild.remove();
+  renderCapture();
+}
+
+function startAuto() {
+  // 3 s head start so the first frames aren't you reaching for the keyboard
+  let left = 3; const cd = $("countdown");
+  cd.style.display = "flex"; cd.textContent = left;
+  $("auto").classList.add("on"); $("auto").innerHTML = "Stop auto <kbd>A</kbd>";
+  autoTimer = setInterval(() => {
+    left--;
+    if (left > 0) { cd.textContent = left; return; }
+    cd.style.display = "none";
+    clearInterval(autoTimer);
+    autoTimer = setInterval(shoot, AUTO_MS);
+  }, 1000);
+}
+
+function stopAuto() {
+  clearInterval(autoTimer); autoTimer = null;
+  $("countdown").style.display = "none";
+  $("auto").classList.remove("on"); $("auto").innerHTML = "Auto every 0.5 s <kbd>A</kbd>";
+}
+
+$("back").onclick = closeCapture;
+$("shoot").onclick = shoot;
+$("undo").onclick = undo;
+$("auto").onclick = () => autoTimer ? stopAuto() : startAuto();
+$("session").value = localStorage.getItem("lockina_session") || "";
+$("session").oninput = () => localStorage.setItem("lockina_session", $("session").value);
+
+document.addEventListener("keydown", e => {
+  if (!current || e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); shoot(); }
+  else if (e.key === "a" || e.key === "A") autoTimer ? stopAuto() : startAuto();
+  else if (e.key === "z" || e.key === "Z") undo();
+  else if (e.key === "Escape") closeCapture();
+});
+
+refresh();
+</script>
+</body>
+</html>

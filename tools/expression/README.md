@@ -1,18 +1,16 @@
-# Plan A expression photo capture
+# Plan A expression model
 
-`capture_photos.ipynb` collects training photos (happy, upset, neutral)
-from the XIAO camera through its existing `/capture` page, with a live
-preview and a "10/60 happy" counter. Helpers are in `expression_tools.py`.
-Laptop only: nothing here runs on the Pico or the XIAO.
+Everything runs on the laptop: no robot, no XIAO needed.
 
-1. Give the XIAO Wi-Fi (`xiao/src/secrets.h`), flash it, note its IP.
-2. `pip install opencv-python numpy ipywidgets`, then open the notebook in
-   VS Code or Jupyter.
-3. Set the IP and a session name, run the cells and use the buttons.
-   Each run saves into a new folder
-   `../lockina_expression_data/raw/<session>_<date-time>/`.
-4. After all sessions, run the last cell to crop faces to 96x96 grayscale.
+- `expression_model.ipynb` - capture, prepare, train, int8 quantise, export
+- `capture_app.html` - capture page the notebook serves on `http://localhost:8765/`
 
-Target: about 300 photos per expression (5 sessions x 60), at least 150.
-Photos stay outside the repo and are deleted after the Plan A evaluation
-(Week 6 NFR12).
+1. Python 3.10-3.12, then `pip install opencv-python numpy matplotlib tensorflow`
+2. Open the notebook from this folder and run section 1 and 2. The capture
+   page opens in the browser: pick an expression, take photos, watch the
+   counters. New session name whenever lighting or place changes.
+3. Run sections 3-6 to crop, train, quantise and export.
+
+Photos live in `../lockina_expression_data/` next to the repo, never inside it.
+Clear notebook outputs before committing - the sample grid embeds face crops.
+Delete the photos after the Plan A evaluation (Week 6 NFR12).
