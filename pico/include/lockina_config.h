@@ -164,6 +164,15 @@
  */
 #define TRACK_DEADBAND_DDEG      100   /* 10 deg */
 #define SETTLE_MS                250U  /* self-motion blanking after a move */
+/* sensitivity tuning (Olivia Lam) - starting values, tune with lockina_track_tune
+ * + tools/track_tune.py. 0 disables each one (original behaviour)
+ */
+#define TRACK_FAST_OFFSET_DDEG   250   /* >= 25 deg shift: follow after 1 window, ~0.5 s */
+#define TRACK_MAX_SPREAD_DDEG    120   /* window iqr > 12 deg = fidgeting, hold */
+#define TRACK_GATE_DDEG          150   /* follow the target within 15 deg of the last one */
+#define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
+#define TRACK_FOLLOW_UP_DDEG     40    /* for 3 s after a move, correct anything > 4 deg */
+#define TRACK_FOLLOW_UP_MS       3000U
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1
 /* Sign confirmed on 2026-10-28: the head follows the user. Offset 0

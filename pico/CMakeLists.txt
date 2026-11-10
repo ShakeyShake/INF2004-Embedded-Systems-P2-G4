@@ -114,3 +114,10 @@ lockina_add_app(lockina_reactions_demo
 )
 # shi qi's radar tracker, shared with the base demo
 target_include_directories(lockina_reactions_demo PRIVATE ${LOCKINA_ROOT}/apps/base_demo)
+
+# guided tracking test for sensitivity tuning, logs for tools/track_tune.py (Olivia Lam)
+lockina_add_app(lockina_track_tune
+    ${LOCKINA_ROOT}/apps/track_tune/main.c
+    ${LOCKINA_ROOT}/apps/base_demo/tracker.c
+)
+target_include_directories(lockina_track_tune PRIVATE ${LOCKINA_ROOT}/apps/base_demo)

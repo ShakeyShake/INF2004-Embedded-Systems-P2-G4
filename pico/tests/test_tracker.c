@@ -9,6 +9,7 @@
 static tracker_cfg_t make_cfg(void)
 {
     tracker_cfg_t cfg;
+    memset(&cfg, 0, sizeof(cfg));   /* new tuning fields off = original behaviour */
     cfg.min_range_mm = 300;
     cfg.max_range_mm = 2500;
     cfg.speed_min_cm_s = 5;
@@ -236,6 +237,98 @@ static void test_median_and_confirm(void)
     assert(target == -266);
 }
 
+/* sensitivity tuning: fast confirm, spread gate, target gate */
+static void test_tuning(void)
+{
+    tracker_cfg_t cfg = make_cfg();
+    tracker_t tr;
+    int32_t target = 999;
+    uint64_t now = 0U;
+
+    cfg.confirm_windows = 2U;
+    cfg.period_us = 500U * 1000U;
+    cfg.fast_offset_ddeg = 250;
+
+    /* small shift (x=300 @ 1 m ~ 16.7 deg) still needs 2 windows */
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 300, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    feed_n(&tr, 300, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE);
+
+    /* big shift (x=600 @ 1 m ~ 31 deg) moves after 1 window */
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 600, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE && target > 250);
+
+    /* fidgeting: bearings all over the place -> no move, counted */
+    cfg.fast_offset_ddeg = 0;
+    cfg.confirm_windows = 1U;
+    cfg.max_spread_ddeg = 120;
+    tracker_init(&tr, &cfg, now);
+    {
+        static const int16_t xs[] = {0, 400, -300, 500, -100};
+        for (unsigned int i = 0U; i < 5U; ++i) {
+            ld2450_report_t r = one_target(xs[i], 1000, 0);
+            tracker_feed(&tr, &r, false, now += 100 * MS);
+        }
+    }
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    assert(tr.spread_skips == 1U);
+
+    /* gate: locked on the user at centre, a second person at +30 deg is ignored */
+    cfg.max_spread_ddeg = 0;
+    cfg.gate_ddeg = 150;
+    cfg.lock_us = 1000U * 1000U;
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 0, 800, 3, &now);
+    {
+        ld2450_report_t r = one_target(0, 800, 0);
+        r.targets[1].present = true;
+        r.targets[1].x_mm = 600;
+        r.targets[1].y_mm = 1000;
+        r.targets[1].speed_cm_s = 40;   /* moving - the old picker would grab this one */
+        for (int i = 0; i < 5; ++i) {
+            tracker_feed(&tr, &r, false, now += 100 * MS);
+        }
+    }
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    assert(tr.last_bearing_ddeg == 0);
+
+    /* user gone longer than lock_us -> gate drops, re-acquires whoever is there */
+    {
+        ld2450_report_t r = one_target(600, 1000, 0);
+        tracker_feed(&tr, &r, false, now += 200 * MS);
+        assert(tr.gated_out == 1U);
+        now += 1100 * MS;
+        for (int i = 0; i < 5; ++i) {
+            tracker_feed(&tr, &r, false, now += 100 * MS);
+        }
+    }
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE && target > 250);
+
+    /* follow-up: first move lands short, the 6 deg leftover is under the deadband
+     * but inside the follow-up window it still gets corrected - and not after it
+     */
+    cfg = make_cfg();
+    cfg.confirm_windows = 1U;
+    cfg.period_us = 500U * 1000U;
+    cfg.deadband_ddeg = 100;
+    cfg.follow_up_ddeg = 40;
+    cfg.follow_up_us = 3000U * 1000U;
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 230, 1000, 5, &now);                 /* ~13 deg */
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE);
+    int32_t landed = target;
+    feed_n(&tr, 340, 1000, 5, &now);                 /* person kept going to ~19 deg */
+    assert(tracker_decide(&tr, landed, &target, now) == TRACK_MOVE && target > 180);
+    landed = target;
+    now += 4000U * MS;
+    feed_n(&tr, 250, 1000, 5, &now);                 /* 5 deg back, window expired */
+    assert(tracker_decide(&tr, landed, &target, now) == TRACK_HOLD);
+    puts("tracker tuning ok");
+}
+
 int main(void)
 {
     test_bearing();
@@ -243,6 +336,7 @@ int main(void)
     test_smoothing_and_deadband();
     test_blanking_and_return();
     test_median_and_confirm();
+    test_tuning();
     puts("Tracker tests passed.");
     return 0;
 }

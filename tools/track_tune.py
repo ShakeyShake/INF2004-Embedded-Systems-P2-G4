@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""tracking sensitivity tuner - pairs with the lockina_track_tune firmware.
+
+    python3 tools/track_tune.py capture /dev/cu.usbmodem1101 logs/record1.log
+    python3 tools/track_tune.py score   logs/record1.log            # current settings
+    python3 tools/track_tune.py sweep   logs/record1.log [more.log]  # try ~3000 settings
+    python3 tools/track_tune.py live    logs/live1.log              # score a live run
+    python3 tools/track_tune.py synth   logs/fake.log               # fake recording, pipeline check
+
+needs a host C compiler (cc). no pip packages.
+"""
+import itertools
+import os
+import random
+import re
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / "build-host" / "track_replay"
+
+# step name -> what good tracking looks like there
+HOLD = {"still", "typing", "fidget", "small_shift"}      # any move is a false move
+FOLLOW = {"shift_left", "shift_right", "back_centre", "return"}
+TOL_DEG = 4.0          # final heading this close to the person = on target
+FALSE_MOVE = 10.0      # one false move costs as much as 10 s of lag
+MISS = 15.0            # never followed a real shift
+
+GRID = {
+    "deadband": [60, 80, 100, 120, 150],
+    "confirm": [1, 2, 3],
+    "period": [300, 500, 700],
+    "fast": [0, 200, 250, 300],
+    "spread": [0, 80, 120, 160],
+    "gate": [0, 100, 150],
+    "follow": [0, 30, 50],
+}
+FIXED = {"lock": 1500, "follow_ms": 3000}   # not worth sweeping, set when a knob needs them
+
+
+def build():
+    srcs = [ROOT / "tools/track_replay.c", ROOT / "pico/apps/base_demo/tracker.c"]
+    if BIN.exists() and all(BIN.stat().st_mtime > s.stat().st_mtime for s in srcs):
+        return
+    BIN.parent.mkdir(exist_ok=True)
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-I", str(ROOT / "pico/apps/base_demo"),
+                    "-I", str(ROOT / "pico/components/mmwave/include"),
+                    *map(str, srcs), "-o", str(BIN)], check=True)
+
+
+def replay(log, **params):
+    args = [str(BIN), str(log)] + [f"{k}={v}" for k, v in params.items()]
+    out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+    segs = []
+    for line in out.splitlines():
+        p = line.split()
+        if p and p[0] == "SEG":
+            segs.append(dict(name=p[2], moves=int(p[3]), first_ms=int(p[4]),
+                             final=int(p[5]) / 10, truth=int(p[6]) / 10, n=int(p[7])))
+    return segs
+
+
+def score(segs):
+    total, rows = 0.0, []
+    for s in segs:
+        err = abs(s["final"] - s["truth"]) if s["n"] else 0.0
+        if s["name"] in HOLD:
+            pen = FALSE_MOVE * s["moves"]
+            verdict = "ok" if s["moves"] == 0 else f"{s['moves']} false move(s)"
+        elif s["name"] in FOLLOW and s["n"]:
+            lag = s["first_ms"] / 1000 if s["first_ms"] >= 0 else None
+            needed = abs(s["truth"]) > TOL_DEG or s["name"] in ("shift_left", "shift_right")
+            if lag is None and needed and err > TOL_DEG:
+                pen, verdict = MISS + err, "never followed"
+            else:
+                # more than 2 moves to get there = visible stepping, the head looks nervous
+                pen = 2 * max(0.0, err - TOL_DEG) + (lag or 0.0) + max(0, s["moves"] - 2)
+                verdict = f"lag {lag:.1f}s" if lag is not None else "no move needed"
+                verdict += f", off by {err:.1f} deg"
+        else:
+            pen, verdict = 0.0, "-"
+        total += pen
+        rows.append((s["name"], s["moves"], s["truth"], s["final"], pen, verdict))
+    return total, rows
+
+
+def print_rows(rows):
+    print(f"  {'step':12s} {'moves':>5s} {'person':>7s} {'head':>6s} {'cost':>6s}  verdict")
+    for name, moves, truth, final, pen, verdict in rows:
+        print(f"  {name:12s} {moves:5d} {truth:6.1f}° {final:5.1f}° {pen:6.1f}  {verdict}")
+
+
+def cmd_score(logs, live=False, **params):
+    build()
+    grand = 0.0
+    for log in logs:
+        total, rows = score(replay(log, live=int(live), **params))
+        grand += total
+        print(f"{log}: cost {total:.1f} (lower is better)")
+        print_rows(rows)
+    return grand
+
+
+def cmd_sweep(logs):
+    build()
+    base = sum(score(replay(l))[0] for l in logs)
+    keys = list(GRID)
+    results = []
+    combos = list(itertools.product(*GRID.values()))
+    t0 = time.time()
+    for i, values in enumerate(combos):
+        params = dict(zip(keys, values))
+        results.append((sum(score(replay(l, **FIXED, **params))[0] for l in logs), params))
+        if i % 300 == 0:
+            print(f"  {i}/{len(combos)} ...", file=sys.stderr)
+    results.sort(key=lambda r: r[0])
+    print(f"\n{len(combos)} settings in {time.time() - t0:.0f} s. current settings cost {base:.1f}\n")
+    print(f"  {'cost':>6s}  " + "  ".join(f"{k:>8s}" for k in keys))
+    for cost, p in results[:10]:
+        print(f"  {cost:6.1f}  " + "  ".join(f"{p[k]:8d}" for k in keys))
+    best = results[0][1]
+    # ties are common - among the top costs prefer the calmest settings (bigger deadband, more confirm)
+    near = [p for c, p in results if c <= results[0][0] + 0.5]
+    best = max(near, key=lambda p: (p["deadband"], p["confirm"], -p["fast"]))
+    print("\nsuggested lockina_config.h:")
+    print(f"  #define TRACK_DEADBAND_DDEG      {best['deadband']}")
+    print(f"  #define TRACK_CONFIRM_WINDOWS    {best['confirm']}U")
+    print(f"  #define TRACK_PERIOD_MS          {best['period']}U")
+    print(f"  #define TRACK_FAST_OFFSET_DDEG   {best['fast']}")
+    print(f"  #define TRACK_MAX_SPREAD_DDEG    {best['spread']}")
+    print(f"  #define TRACK_GATE_DDEG          {best['gate']}")
+    print(f"  #define TRACK_FOLLOW_UP_DDEG     {best['follow']}")
+    print("\nbreakdown for the suggestion:")
+    for log in logs:
+        print_rows(score(replay(log, **FIXED, **best))[1])
+
+
+def cmd_capture(port, out):
+    """raw serial read, no pyserial - stops at the E line"""
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(port, os.O_RDONLY | os.O_NOCTTY)
+    attrs = termios.tcgetattr(fd)
+    attrs[0] = attrs[1] = attrs[3] = 0                   # raw: no echo, no line editing
+    attrs[2] |= termios.CREAD | termios.CLOCAL
+    attrs[4] = attrs[5] = termios.B115200
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    print(f"logging {port} -> {out}. press A (record) or B (live) on the robot. ctrl-c to stop")
+    buf = b""
+    steps = 0
+    with open(out, "w") as f:
+        try:
+            while True:
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    time.sleep(0.01)
+                    continue
+                buf += chunk
+                *lines, buf = buf.split(b"\n")
+                for raw in lines:
+                    line = raw.decode(errors="replace").rstrip("\r")
+                    f.write(line + "\n")
+                    if line.startswith("S "):
+                        steps += 1
+                        print(f"  step {steps}: {line.split()[-1]}")
+                    elif line.startswith("C "):
+                        print(f"  run started ({'live' if 'mode=live' in line else 'record'})")
+                    elif line.startswith("E "):
+                        print("  run finished" + (" (aborted)" if "aborted" in line else ""))
+                        return
+        except KeyboardInterrupt:
+            print("\nstopped")
+        finally:
+            os.close(fd)
+
+
+def cmd_synth(out):
+    """fake user: noisy seated bearings, arm flicks, a second person, the 9 steps"""
+    rnd = random.Random(1)
+    plan = [("still", 40, 0, 0.6), ("typing", 40, 0, 1.2), ("fidget", 40, 0, 4.0),
+            ("small_shift", 25, -6, 0.8), ("shift_left", 25, -20, 0.8),
+            ("shift_right", 30, 18, 0.8), ("back_centre", 25, 0, 0.8),
+            ("walk_away", 20, None, 0), ("return", 25, 0, 0.8)]
+    lines = ["C mode=record deadband=100 confirm=2 period=500 min_samples=4 settle=250 "
+             "fast=0 spread=0 gate=0 lock=0 sign=1 offset=0 limit=300 min_mm=300 "
+             "max_mm=2500 speed_min=5 return=10000 return_on=1 deg_s=90"]
+    t, prev = 1000, 0.0
+    import math
+    for idx, (name, secs, deg, jitter) in enumerate(plan):
+        lines.append(f"S {t} {idx} {name}")
+        end = t + secs * 1000
+        while t < end:
+            frac = min(1.0, (t - (end - secs * 1000)) / 3000)   # 3 s to physically move
+            tgt = []
+            if deg is not None:
+                d = prev + (deg - prev) * frac + rnd.gauss(0, jitter)
+                if name == "fidget" and rnd.random() < 0.15:
+                    d += rnd.choice([-15, 15])                   # leaning / arm out
+                y = 700 + rnd.randint(-30, 30)
+                x = int(y * math.tan(math.radians(d)))
+                tgt.append((x, y, rnd.choice([0, 0, 0, 12]), 1))
+            if rnd.random() < 0.1:                                # someone walking behind
+                tgt.append((rnd.randint(-900, 900), 2000, 60, 1))
+            tgt += [(0, 0, 0, 0)] * (3 - len(tgt))
+            fields = " ".join(f"{x} {y} {v} {p}" for x, y, v, p in tgt[:3])
+            lines.append(f"R {t} {fields} 0")
+            t += 90
+        if deg is not None:
+            prev = deg
+    lines.append(f"E {t}")
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text("\n".join(lines) + "\n")
+    print(f"wrote {out} ({len(lines)} lines)")
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "capture":
+        cmd_capture(args[0], args[1])
+    elif cmd == "score":
+        logs = [a for a in args if "=" not in a]
+        params = dict(a.split("=") for a in args if "=" in a)
+        cmd_score(logs, **{k: int(v) for k, v in params.items()})
+    elif cmd == "sweep":
+        cmd_sweep(args)
+    elif cmd == "live":
+        cmd_score(args, live=True)
+    elif cmd == "synth":
+        cmd_synth(args[0])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

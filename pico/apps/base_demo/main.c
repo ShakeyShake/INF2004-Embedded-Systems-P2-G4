@@ -31,6 +31,7 @@
 #include "servo.h"
 #include "touch.h"
 #include "tracker.h"
+#include "tracker_config.h"
 
 #define TEXT_LINES      8U
 #define TEXT_CHARS      20U
@@ -227,21 +228,7 @@ static void start_move(int32_t target_ddeg)
 
 static tracker_cfg_t tracker_config(void)
 {
-    tracker_cfg_t cfg;
-    cfg.min_range_mm = MIN_RANGE_MM;
-    cfg.max_range_mm = MAX_RANGE_MM;
-    cfg.speed_min_cm_s = SPEED_MIN_CM_S;
-    cfg.radar_sign = RADAR_TO_PAN_SIGN;
-    cfg.radar_offset_ddeg = RADAR_TO_PAN_OFFSET_DDEG;
-    cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
-    cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
-    cfg.min_samples = TRACK_MIN_SAMPLES;
-    cfg.confirm_windows = TRACK_CONFIRM_WINDOWS;
-    cfg.period_us = TRACK_PERIOD_MS * 1000U;
-    cfg.settle_us = SETTLE_MS * 1000U;
-    cfg.return_us = RETURN_CENTRE_MS * 1000U;
-    cfg.return_enabled = (RETURN_CENTRE_ENABLED != 0);
-    return cfg;
+    return lockina_tracker_cfg();
 }
 
 /* ---- Capture ---------------------------------------------------------- */

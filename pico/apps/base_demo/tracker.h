@@ -34,6 +34,17 @@ typedef struct {
     uint32_t settle_us;       /* blanking after a move ends */
     uint32_t return_us;       /* no target for this long -> centre */
     bool return_enabled;
+    /* sensitivity tuning (Olivia Lam). 0 turns each one off = original behaviour */
+    int32_t fast_offset_ddeg;  /* shift this big moves after 1 window - big moves shouldn't wait */
+    int32_t max_spread_ddeg;   /* window iqr above this = fidgeting, decide nothing */
+    int32_t gate_ddeg;         /* stick to the target near the last bearing - ignores arms / passers-by */
+    uint32_t lock_us;          /* how long the gate holds with nobody inside it */
+    /* after a move the person is often still shuffling - first move lands short and the
+     * leftover is under the deadband forever. for follow_up_us after a move, a smaller
+     * offset (follow_up_ddeg) is enough to correct
+     */
+    int32_t follow_up_ddeg;
+    uint32_t follow_up_us;
 } tracker_cfg_t;
 
 typedef enum {
@@ -58,6 +69,14 @@ typedef struct {
     int32_t last_bearing_ddeg;  /* latest picked target, pan coordinates */
     int32_t last_x_mm;
     int32_t last_y_mm;
+    uint64_t lock_until_us;     /* gate active until then */
+    uint64_t follow_up_until_us;
+    /* last window, for tuning logs */
+    uint32_t last_count;
+    int32_t last_median_ddeg;
+    int32_t last_spread_ddeg;
+    uint32_t gated_out;         /* samples dropped by the gate */
+    uint32_t spread_skips;      /* windows skipped as too noisy */
     /* Counters for the log */
     uint32_t reports;
     uint32_t samples;

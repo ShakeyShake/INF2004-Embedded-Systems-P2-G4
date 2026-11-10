@@ -37,6 +37,7 @@
 #include "servo.h"
 #include "touch.h"
 #include "tracker.h"
+#include "tracker_config.h"
 #include "xp.h"
 
 #include "expression_images.h"
@@ -96,26 +97,6 @@ static xp_state_t xp;
 static uint32_t settings;
 static tracker_t trk;
 static bool tracking_on = true;
-
-/* same tuning as the base demo - keep both in lockina_config.h, not here */
-static tracker_cfg_t tracker_config(void)
-{
-    tracker_cfg_t cfg;
-    cfg.min_range_mm = MIN_RANGE_MM;
-    cfg.max_range_mm = MAX_RANGE_MM;
-    cfg.speed_min_cm_s = SPEED_MIN_CM_S;
-    cfg.radar_sign = RADAR_TO_PAN_SIGN;
-    cfg.radar_offset_ddeg = RADAR_TO_PAN_OFFSET_DDEG;
-    cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
-    cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
-    cfg.min_samples = TRACK_MIN_SAMPLES;
-    cfg.confirm_windows = TRACK_CONFIRM_WINDOWS;
-    cfg.period_us = TRACK_PERIOD_MS * 1000U;
-    cfg.settle_us = SETTLE_MS * 1000U;
-    cfg.return_us = RETURN_CENTRE_MS * 1000U;
-    cfg.return_enabled = (RETURN_CENTRE_ENABLED != 0);
-    return cfg;
-}
 
 /* ------------------------------------------------------------ drawing */
 
@@ -363,7 +344,7 @@ int main(void)
 #endif
     motion_init();
     reactions_init();
-    tracker_cfg_t trk_cfg = tracker_config();
+    tracker_cfg_t trk_cfg = lockina_tracker_cfg();
     tracker_init(&trk, &trk_cfg, time_us_64());
 
     /* boot erase happens here, before the watchdog starts */
