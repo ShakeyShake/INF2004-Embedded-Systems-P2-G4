@@ -17,7 +17,7 @@ All apps (base demo, reactions demo, tuner) read these through `tracker_config.h
 
 ## Test procedure
 
-Firmware: `lockina_track_tune`. It guides you through 9 steps on screen (about 4.5 minutes), with two beeps at each new step:
+Firmware: `lockina_track_tune`. It guides you through 9 steps on screen (about 2.5 minutes), with two beeps at each new step:
 
 still → typing → fidget → small shift (~10 cm) → shift left (~30 cm) → shift right → back to centre → walk away → return
 

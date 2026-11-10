@@ -42,16 +42,17 @@ typedef struct {
     uint32_t seconds;
 } step_t;
 
+/* kept short - a 4.5 min run was too long to sit through properly */
 static const step_t steps[] = {
-    {"still", "Sit centred.", "Read or look at the desk.", 40U},
-    {"typing", "Type or write", "normally.", 40U},
-    {"fidget", "Lean back, stretch,", "look around. Stay seated.", 40U},
-    {"small_shift", "Shift chair ~10 cm", "to YOUR left. Stay.", 25U},
-    {"shift_left", "Move chair ~30 cm", "to YOUR left. Sit still.", 25U},
-    {"shift_right", "Move ~30 cm to YOUR", "right of centre. Still.", 30U},
-    {"back_centre", "Move back to centre.", "Sit still.", 25U},
-    {"walk_away", "Stand up and walk", "out of view.", 20U},
-    {"return", "Come back and sit", "centred.", 25U},
+    {"still", "Sit centred.", "Read or look at the desk.", 20U},
+    {"typing", "Type or write", "normally.", 20U},
+    {"fidget", "Lean back, stretch,", "look around. Stay seated.", 20U},
+    {"small_shift", "Shift chair ~10 cm", "to YOUR left. Stay.", 15U},
+    {"shift_left", "Move chair ~30 cm", "to YOUR left. Sit still.", 15U},
+    {"shift_right", "Move ~30 cm to YOUR", "right of centre. Still.", 20U},
+    {"back_centre", "Move back to centre.", "Sit still.", 15U},
+    {"walk_away", "Step sideways out of", "view. No need to leave.", 10U},
+    {"return", "Come back and sit", "centred.", 15U},
 };
 #define STEP_COUNT (sizeof(steps) / sizeof(steps[0]))
 
@@ -116,9 +117,14 @@ static void show(uint64_t now_us)
         line(1U, GFX_WHITE, buf);
         line(3U, GFX_YELLOW, st->line1);
         line(4U, GFX_YELLOW, st->line2);
-        (void)snprintf(buf, sizeof buf, "%" PRIu32 " s left",
-                       (uint32_t)((step_end_us - now_us) / 1000000U) + 1U);
+        uint32_t left = (uint32_t)((step_end_us - now_us) / 1000000U) + 1U;
+        (void)snprintf(buf, sizeof buf, "%" PRIu32 " s left", left);
         line(6U, GFX_GREEN, buf);
+        /* heads-up so the next move isn't a scramble after the beep */
+        if ((left <= 5U) && ((step_idx + 1U) < STEP_COUNT)) {
+            (void)snprintf(buf, sizeof buf, "next: %s", steps[step_idx + 1U].line1);
+            line(7U, GFX_CYAN, buf);
+        }
     } else {
         line(1U, GFX_WHITE, "Done");
         line(3U, GFX_YELLOW, "save the serial log,");
