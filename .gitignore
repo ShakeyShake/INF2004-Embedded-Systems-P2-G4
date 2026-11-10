@@ -21,5 +21,5 @@ xiao/src/secrets.h
 CODEX_PROMPT_*.md
 build-host/
 
-# Plan A face detector download (tools/expression)
+# plan a face detector model, downloaded on first run
 tools/expression/models/

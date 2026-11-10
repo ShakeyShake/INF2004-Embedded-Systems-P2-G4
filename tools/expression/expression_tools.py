@@ -1,11 +1,5 @@
-"""LOCKINA Plan A helpers for the capture notebook (laptop only).
-
-Nothing in this file runs on the Pico or the XIAO. It fetches photos from
-the XIAO's /capture page (xiao/src/web.c), finds the face with OpenCV's
-YuNet detector, and crops faces to the 96x96 grayscale size the model
-will use on the XIAO.
-
-Used by capture_photos.ipynb. Needs: opencv-python>=4.8, numpy.
+"""plan a capture helpers - laptop only, never built for pico or xiao.
+photos come from the xiao /capture page so training sees the deployment camera.
 """
 import csv
 import datetime
@@ -34,14 +28,12 @@ YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
 
 
 class XiaoCamera:
-    """One fresh JPEG per read() from http://<ip>/capture."""
 
     def __init__(self, host, timeout_s=3.0):
         self.url = "http://%s/capture" % host
         self.timeout_s = timeout_s
 
     def read(self):
-        """Return (jpeg_bytes, bgr_image), or (None, None) on failure."""
         try:
             with urllib.request.urlopen(self.url, timeout=self.timeout_s) as r:
                 data = r.read()
@@ -55,7 +47,7 @@ class XiaoCamera:
 
 
 class Webcam:
-    """Laptop webcam: only for trying the notebook (different camera)."""
+    # dry runs only - different sensor, do not train on these
 
     def __init__(self, index=0):
         self.cap = cv2.VideoCapture(index)
@@ -74,7 +66,7 @@ class Webcam:
 
 
 class FaceDetector:
-    """OpenCV YuNet. The 230 KB model is downloaded once into models/."""
+    # yunet, not haar - CascadeClassifier is gone in opencv 5
 
     def __init__(self, min_size=60):
         path = os.path.join(HERE, "models", YUNET_NAME)
@@ -85,12 +77,12 @@ class FaceDetector:
         self.min_size = min_size
 
     def largest(self, bgr):
-        """Biggest face as (x, y, w, h), or None."""
         h, w = bgr.shape[:2]
         self.net.setInputSize((w, h))
         _, faces = self.net.detect(bgr)
         if faces is None or len(faces) == 0:
             return None
+        # several faces -> biggest wins, assumes the user is closest to the camera
         best = max(faces, key=lambda f: f[2] * f[3])
         if best[2] < self.min_size or best[3] < self.min_size:
             return None
@@ -98,7 +90,7 @@ class FaceDetector:
 
 
 def new_session_folder(data_root, name):
-    """Create a fresh folder <data_root>/<name>_<date-time>/ for this run."""
+    # nfr12 - face photos must never end up in a commit
     if os.path.abspath(data_root).startswith(REPO_ROOT + os.sep):
         raise ValueError("Keep face photos outside the repository (NFR12).")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -109,7 +101,6 @@ def new_session_folder(data_root, name):
 
 
 def draw_preview(bgr, box, lines, width=480):
-    """Preview JPEG (bytes) with the face box and status text drawn on."""
     view = bgr.copy()
     if box is not None:
         x, y, w, h = box
@@ -126,7 +117,7 @@ def draw_preview(bgr, box, lines, width=480):
 
 
 def square_crop(gray, box, margin=0.20):
-    """Square face crop with a margin, resized to CROP_SIZE x CROP_SIZE."""
+    # margin + size must match the xiao-side crop or on-device accuracy tanks
     x, y, w, h = box
     side = int(max(w, h) * (1.0 + 2.0 * margin))
     cx, cy = x + w // 2, y + h // 2
@@ -137,10 +128,7 @@ def square_crop(gray, box, margin=0.20):
 
 
 def prepare_faces(data_root, detector):
-    """Crop every raw photo to 96x96 grayscale and write manifest.csv.
-
-    Returns (manifest_path, {label: {session: count}}, photos_without_face).
-    """
+    # returns (manifest, {label: {session: n}}, no_face_count)
     raw_root = os.path.join(data_root, "raw")
     out_root = os.path.join(data_root, "faces%d" % CROP_SIZE)
     rows, missed, counts = [], 0, {}
@@ -174,15 +162,12 @@ def prepare_faces(data_root, detector):
 
 
 class CaptureApp:
-    """Notebook app: live preview, one button per expression, 10/60 counter.
-
-    A background thread keeps the preview live and runs each burst, so the
-    buttons stay responsive. Photos without a face are not saved.
-    """
+    # widgets get updated from the worker thread - fine in jupyter and vscode,
+    # flaky in colab
 
     def __init__(self, camera, detector, folder, photos_per_class=60,
                  seconds_between=0.4, countdown_s=3):
-        import ipywidgets as W   # only needed inside the notebook
+        import ipywidgets as W   # lazy - keeps prepare_faces usable without jupyter
 
         self.camera, self.detector, self.folder = camera, detector, folder
         self.n, self.gap, self.countdown_s = photos_per_class, seconds_between, countdown_s
@@ -209,7 +194,6 @@ class CaptureApp:
         self._set_status("Ready. Pick an expression.")
         self._update_totals()
 
-    # -- UI helpers
     def _set_status(self, text):
         self.status.value = "<div style='font-size:28px;font-weight:600'>%s</div>" % text
 
@@ -234,7 +218,6 @@ class CaptureApp:
         self.stop_burst = True
         self._set_status("Finished. Camera closed.")
 
-    # -- worker thread
     def _frame(self, lines):
         jpeg, img = self.camera.read()
         if img is None:
@@ -272,6 +255,7 @@ class CaptureApp:
         while count < self.n and not self.stop_burst and self.running:
             t0 = time.time()
             jpeg, img, box = self._frame(["%d/%d %s" % (count, self.n, label)])
+            # no face = no save, so the counter only moves on usable shots
             if img is not None and box is not None:
                 name = "%s_%04d.jpg" % (label, self.saved[label])
                 with open(os.path.join(self.folder, label, name), "wb") as f:
