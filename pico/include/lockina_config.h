@@ -153,25 +153,26 @@
 /* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /
  * 600 ms felt like slow steps). P1 checks that 250 ms blanking is enough.
  */
-#define TRACK_PERIOD_MS          500U
+#define TRACK_PERIOD_MS          700U
 #define TRACK_MIN_SAMPLES        4U
 /* A new direction must show in this many decisions in a row (about 1 s)
  * so a brief lean the other way is ignored.
  */
-#define TRACK_CONFIRM_WINDOWS    2U
+#define TRACK_CONFIRM_WINDOWS    3U
 /* A seated person reads about +/-5 deg of noise, so only follow larger
  * movements.
  */
-#define TRACK_DEADBAND_DDEG      100   /* 10 deg */
+#define TRACK_DEADBAND_DDEG      150   /* 15 deg - seated point wanders ~40 deg */
 #define SETTLE_MS                250U  /* self-motion blanking after a move */
-/* sensitivity tuning (Olivia Lam) - starting values, tune with lockina_track_tune
- * + tools/track_tune.py. 0 disables each one (original behaviour)
+/* sensitivity tuning (Olivia Lam) - from the record1 sweep (2026-11-11, cost 185 -> 31).
+ * one recording only - re-sweep with more logs before trusting these.
+ * tools: lockina_track_tune + tools/track_tune.py. 0 disables each one
  */
-#define TRACK_FAST_OFFSET_DDEG   250   /* >= 25 deg shift: follow after 1 window, ~0.5 s */
-#define TRACK_MAX_SPREAD_DDEG    120   /* window iqr > 12 deg = fidgeting, hold */
-#define TRACK_GATE_DDEG          150   /* follow the target within 15 deg of the last one */
+#define TRACK_FAST_OFFSET_DDEG   0     /* off - moved on arm swings */
+#define TRACK_MAX_SPREAD_DDEG    0     /* off - desk range is always wide */
+#define TRACK_GATE_DDEG          100   /* stick within 10 deg of last target */
 #define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
-#define TRACK_FOLLOW_UP_DDEG     40    /* for 3 s after a move, correct anything > 4 deg */
+#define TRACK_FOLLOW_UP_DDEG     50    /* 3 s after a move: fix > 5 deg */
 #define TRACK_FOLLOW_UP_MS       3000U
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1

@@ -28,6 +28,7 @@ BIN = ROOT / "build-host" / f"track_replay-{platform.system()}-{platform.machine
 HOLD = {"still", "typing", "fidget", "small_shift"}      # any move is a false move
 FOLLOW = {"shift_left", "shift_right", "back_centre", "return"}
 TOL_DEG = 4.0          # final heading this close to the person = on target
+HOLD_TOL_DEG = 10.0    # radar wobbles +-10 deg on a seated person - inside this, don't move
 FALSE_MOVE = 10.0      # one false move costs as much as 10 s of lag
 MISS = 15.0            # never followed a real shift
 
@@ -47,10 +48,12 @@ STEP_TEXT = {
 STEP_ORDER = list(STEP_TEXT)
 
 GRID = {
-    "deadband": [60, 80, 100, 120, 150],
-    "confirm": [1, 2, 3],
-    "period": [300, 500, 700],
-    "fast": [0, 200, 250, 300],
+    # seated at 50-75 cm the radar point wanders ~40 deg across the body (record1),
+    # so the useful range is big deadbands and long windows
+    "deadband": [100, 150, 200, 250],
+    "confirm": [2, 3, 4],
+    "period": [500, 700, 1000, 1500],
+    "fast": [0, 300],
     "spread": [0, 80, 120, 160],
     "gate": [0, 100, 150],
     "follow": [0, 30, 50],
@@ -85,7 +88,8 @@ def replay(log, **params):
         p = line.split()
         if p and p[0] == "SEG":
             segs.append(dict(name=p[2], moves=int(p[3]), first_ms=int(p[4]),
-                             final=int(p[5]) / 10, truth=int(p[6]) / 10, n=int(p[7])))
+                             final=int(p[5]) / 10, truth=int(p[6]) / 10, n=int(p[7]),
+                             start=int(p[8]) / 10))
     return segs
 
 
@@ -94,8 +98,14 @@ def score(segs):
     for s in segs:
         err = abs(s["final"] - s["truth"]) if s["n"] else 0.0
         if s["name"] in HOLD:
-            pen = FALSE_MOVE * s["moves"]
-            verdict = "ok" if s["moves"] == 0 else f"{s['moves']} false move(s)"
+            # if the person wasn't where the head pointed when the step began, one move
+            # to reach them is correct - only the extras are false
+            needed = 1 if s["n"] and abs(s["truth"] - s["start"]) > HOLD_TOL_DEG else 0
+            false = max(0, s["moves"] - needed)
+            pen = FALSE_MOVE * false + (2 * max(0.0, err - HOLD_TOL_DEG) if needed else 0.0)
+            verdict = "ok" if false == 0 else f"{false} false move(s)"
+            if needed:
+                verdict += f" (1 move needed, off by {err:.1f} deg)"
         elif s["name"] in FOLLOW and s["n"]:
             lag = s["first_ms"] / 1000 if s["first_ms"] >= 0 else None
             needed = abs(s["truth"]) > TOL_DEG or s["name"] in ("shift_left", "shift_right")

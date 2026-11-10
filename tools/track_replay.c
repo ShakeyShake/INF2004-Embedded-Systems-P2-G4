@@ -25,6 +25,7 @@ typedef struct {
     uint32_t moves;
     int32_t first_move_ms;
     int32_t final_ddeg;
+    int32_t start_ddeg;         /* head when the step began */
     int32_t truth[MAX_TRUTH];
     uint32_t truth_t[MAX_TRUTH];
     uint32_t n;
@@ -143,6 +144,7 @@ int main(int argc, char **argv)
             snprintf(segs[nseg].name, sizeof segs[nseg].name, "%s", name);
             segs[nseg].start_ms = (uint32_t)t;
             segs[nseg].first_move_ms = -1;
+            segs[nseg].start_ddeg = cmd;
             if (!started) {
                 tracker_init(&trk, &cfg, (uint64_t)t * 1000U);
                 started = 1;
@@ -228,8 +230,8 @@ int main(int argc, char **argv)
             qsort(tail, m, sizeof tail[0], cmp_i32);
             truth = tail[m / 2U];
         }
-        printf("SEG %d %s %u %d %d %d %u\n", i, s->name, s->moves, s->first_move_ms,
-               s->final_ddeg, truth, m);
+        printf("SEG %d %s %u %d %d %d %u %d\n", i, s->name, s->moves, s->first_move_ms,
+               s->final_ddeg, truth, m, s->start_ddeg);
     }
     return 0;
 }
