@@ -22,7 +22,7 @@ typedef enum {
  */
 #define EXPR_MARGIN_HAPPY    (32)
 #define EXPR_MARGIN_NEUTRAL  (0)
-#define EXPR_MARGIN_UPSET    (24)
+#define EXPR_MARGIN_UPSET    (28)
 
 extern const uint8_t g_expression_model[];
 extern const uint32_t g_expression_model_len;

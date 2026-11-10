@@ -95,6 +95,7 @@ Seated at 45–75 cm, the radar's reported point spreads over about 40° even wh
 
 | Run | Settings | Cost | False moves | Worst error | Worst lag | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| live2 | distance 13 cm | | | | | tracking on (GP21) |
+| live2 | distance 13 cm | 147 | 7 | 14.0° | 11.1 s | tracking on. Felt much more responsive, but the pan servo was not taped down and wobbled, so this run's numbers are unreliable. Redo after fixing the mount |
+| live3 | distance 13 cm | | | | | redo with the servo fixed in place |
 
 On a synthetic recording (`track_tune.py synth`), the original settings cost 36: the shifts landed 7–9° short, and the head took 17 s to return to centre. The start values cost 6.6, with every shift within 1°. Real recordings decide the final numbers.
