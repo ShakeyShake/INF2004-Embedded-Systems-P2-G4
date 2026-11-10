@@ -110,4 +110,7 @@ lockina_add_app(lockina_ui_preview
 # xp, flash persistence, reactions and servo moves (Olivia Lam)
 lockina_add_app(lockina_reactions_demo
     ${LOCKINA_ROOT}/apps/reactions_demo/main.c
+    ${LOCKINA_ROOT}/apps/base_demo/tracker.c
 )
+# shi qi's radar tracker, shared with the base demo
+target_include_directories(lockina_reactions_demo PRIVATE ${LOCKINA_ROOT}/apps/base_demo)

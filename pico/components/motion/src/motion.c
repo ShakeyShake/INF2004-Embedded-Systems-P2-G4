@@ -28,6 +28,7 @@ static const motion_key_t level_up_keys[] = {
 static const motion_key_t cue_keys[] = {
     {60, 60U, 100U}, {0, 60U, 0U}
 };
+/* "centre" = back to the tracked heading, keys are offsets from it */
 static const motion_key_t centre_keys[] = {
     {0, 40U, 0U}
 };
@@ -45,18 +46,26 @@ static const motion_script_t scripts[MOVE_COUNT] = {
     [MOVE_CENTRE] = SCRIPT(centre_keys),
 };
 
+static int32_t servo_clamp_ddeg_pan(int32_t ddeg)
+{
+    servo_cal_t cal = servo_default_cal(SERVO_PAN);
+    return servo_clamp_ddeg(&cal, ddeg);
+}
+
 static const char *const names[MOVE_COUNT] = {
     "none", "greet", "happy", "neutral", "upset", "level_up", "cue", "centre"
 };
 
 static motion_player_t player;
 static bool allowed = true;
+static int32_t heading_ddeg;
 static int health_id = -1;
 
 void motion_init(void)
 {
     motion_player_init(&player);
     allowed = true;
+    heading_ddeg = 0;
     health_id = health_register("motion");
 }
 
@@ -73,9 +82,28 @@ bool motion_play(motion_id_t id)
 void motion_set_allowed(bool allow)
 {
     if (allowed && !allow) {
-        motion_player_start(&player, &scripts[MOVE_CENTRE]);
+        motion_player_stop(&player);
+        servo_set_speed(SERVO_PAN, 40);
+        servo_set_target(SERVO_PAN, heading_ddeg);
     }
     allowed = allow;
+}
+
+bool motion_track_to(int32_t ddeg)
+{
+    if (!allowed || !servo_attached(SERVO_PAN)) {
+        return false;
+    }
+    motion_player_stop(&player);
+    heading_ddeg = servo_clamp_ddeg_pan(ddeg);
+    servo_set_speed(SERVO_PAN, SERVO_MAX_DEG_PER_S);
+    servo_set_target(SERVO_PAN, heading_ddeg);
+    return true;
+}
+
+int32_t motion_heading(void)
+{
+    return heading_ddeg;
 }
 
 bool motion_allowed(void)
@@ -96,7 +124,7 @@ void motion_poll(uint64_t now_us)
                                             servo_moving(SERVO_PAN), &key);
     if (result == MP_MOVE) {
         servo_set_speed(SERVO_PAN, (int32_t)key->deg_per_s);
-        servo_set_target(SERVO_PAN, (int32_t)key->ddeg);
+        servo_set_target(SERVO_PAN, heading_ddeg + (int32_t)key->ddeg);
     } else if (result == MP_DONE) {
         servo_set_speed(SERVO_PAN, SERVO_MAX_DEG_PER_S);
     } else {

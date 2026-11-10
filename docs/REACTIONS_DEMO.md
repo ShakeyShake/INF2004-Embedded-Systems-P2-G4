@@ -7,7 +7,7 @@ Owner: Olivia Lam. Firmware: `lockina_reactions_demo` (Pico only, the XIAO is no
 | XP and level | `pico/components/xp` | 1 XP per confirmed minute, a level every 60 XP, a cue every 30 session XP, a save every 10 session XP. Integer only, stops at `XP_MAX` |
 | Flash persistence | `pico/components/persist` | 256-byte records (sequence number + CRC-32) in a 64 KB log below the last flash sector. A save takes about 0.6 ms and never erases. Erases happen only at boot and session end |
 | Reactions | `pico/components/reactions` | Buzzer + LED scripts per event, with priorities. Each one can trigger a servo move |
-| Servo moves | `pico/components/motion` | Keyframe pan moves within ±15°. Blocked while the student is away (NFR16) |
+| Servo moves | `pico/components/motion` | Sole owner of the pan servo. Radar tracking (Shi Qi's tracker) has priority: a tracking move cancels a reaction move. Reaction moves are ±15° keyframes around the tracked heading. Both are blocked while the student is away (NFR16) |
 
 The session logic in `apps/reactions_demo/main.c` is a stand-in until control_task exists. The modules are the ones control_task will call.
 
@@ -43,6 +43,7 @@ Windows: `scripts\build.ps1 -Test reactions` and `tools\run_host_tests.ps1` do t
 | Button A press | Pause / resume. Pausing plays AWAY, saves, and blocks servo moves |
 | Button A hold 3 s | End session: IDLE_END save, flash maintenance, session-end reaction |
 | Button B press | Plays the next reaction from the full list. Its name shows top-left |
+| Button B hold 1 s | Radar tracking on / off. On at boot |
 
 `DEMO_SPEEDUP 60` in `main.c`: 1 s of real time counts as 1 minute of study, so a level-up takes 1 minute. Set it to 1 for real time.
 
@@ -60,6 +61,8 @@ Record each result from the serial log. `REACT` prints once a second, and `SAVE`
 | R6 | Session end | Hold A for 3 s: `SAVE reason=idle_end`, an `IDLE_END maintenance` line with `erase_us` about 34000, session-end sound, purple banner |
 | R7 | All reactions | Press B 11 times. Each reaction has a different sound and colour, and the servo moves stay within ±15° |
 | R8 | Expression faces | Touch cycles happy, neutral, upset. XP and level numbers stay inside the box |
+| R10 | Tracking priority | Sit 0.3–2.5 m in front and shift sideways: the head follows after about 1 s. Press B for level-up (big wiggle), then move: the wiggle stops and the head turns to you. The wiggle happens around wherever the head is facing, not at centre |
+| R11 | Tracking off / away | Hold B 1 s: "tracking OFF" and the head stays put. Press A (pause): nothing moves, even when you move |
 | R9 | Power soak with moves (NFR15) | On the power bank, with the radar plugged in, press B continuously for 2 minutes. No reset: XP on screen keeps climbing the whole time (a reset shows the greet again and XP jumps back to the last save) |
 
 | ID | Result | Date / notes |
@@ -73,12 +76,14 @@ Record each result from the serial log. `REACT` prints once a second, and `SAVE`
 | R7 | | |
 | R8 | | |
 | R9 | | |
+| R10 | | |
+| R11 | | |
 
 Host tests (`test_olivia_modules`) also cover: XP rounding across chunks, the cap, a part-minute dropped at session end, a 64-save limit before maintenance, the log wrapping 60 times with wear on every sector, a torn write during a save, a corrupted newest record (falls back one), and reaction priorities.
 
 ## Notes for integration
 
-- The motion module and the base-demo tracker both drive the pan servo. An app uses one or the other until control_task decides who owns it.
+- The pan servo has one owner, the motion module. Tracking goes through `motion_track_to()`, and `tracker_decide()` compares against `motion_heading()`, not `servo_angle()`. The base demo still drives the servo directly and is left as it was.
 - `reactions_play` takes over the buzzer while it plays. Do not mix it with `feedback_play`.
 - Flash layout: the log takes `0x1EF000`–`0x1FEFFF`, and the last sector (`0x1FF000`) stays P7's. `persist_init` disables saving if the firmware ever grows past `0x1EF000`.
 - Regenerate the face images with `python3 tools/img_to_rgb565.py` after changing the artwork.

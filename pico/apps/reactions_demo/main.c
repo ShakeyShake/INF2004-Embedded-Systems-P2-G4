@@ -9,6 +9,11 @@
  *   A press        pause / resume (pause = AWAY save, servo blocked)
  *   A hold 3 s     end session: IDLE_END save + flash maintenance
  *   B press        play the next reaction in the test list
+ *   B hold 1 s     radar tracking on / off (on at boot)
+ *
+ * tracking has priority over reaction moves: a tracking move cancels the
+ * reaction move, and reaction moves wiggle around the tracked heading.
+ * paused = away, so tracking stops too (NFR16).
  *
  * DEMO_SPEEDUP 60 -> 1 s of real time counts as 1 min of study.
  * one REACT line per second on usb serial, one SAVE line per save.
@@ -27,9 +32,11 @@
 #include "lockina_config.h"
 #include "motion.h"
 #include "persist.h"
+#include "radar.h"
 #include "reactions.h"
 #include "servo.h"
 #include "touch.h"
+#include "tracker.h"
 #include "xp.h"
 
 #include "expression_images.h"
@@ -38,6 +45,7 @@
 #define DEMO_SPEEDUP      60U
 #define STATUS_PERIOD_US  1000000U
 #define LABEL_SHOW_US     2000000U
+#define B_HOLD_US         1000000U
 
 #define DIGIT_COLOUR      0x3808U   /* same maroon as the artwork outlines */
 
@@ -86,6 +94,28 @@ typedef struct {
 static view_t view;
 static xp_state_t xp;
 static uint32_t settings;
+static tracker_t trk;
+static bool tracking_on = true;
+
+/* same tuning as the base demo - keep both in lockina_config.h, not here */
+static tracker_cfg_t tracker_config(void)
+{
+    tracker_cfg_t cfg;
+    cfg.min_range_mm = MIN_RANGE_MM;
+    cfg.max_range_mm = MAX_RANGE_MM;
+    cfg.speed_min_cm_s = SPEED_MIN_CM_S;
+    cfg.radar_sign = RADAR_TO_PAN_SIGN;
+    cfg.radar_offset_ddeg = RADAR_TO_PAN_OFFSET_DDEG;
+    cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
+    cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
+    cfg.min_samples = TRACK_MIN_SAMPLES;
+    cfg.confirm_windows = TRACK_CONFIRM_WINDOWS;
+    cfg.period_us = TRACK_PERIOD_MS * 1000U;
+    cfg.settle_us = SETTLE_MS * 1000U;
+    cfg.return_us = RETURN_CENTRE_MS * 1000U;
+    cfg.return_enabled = (RETURN_CENTRE_ENABLED != 0);
+    return cfg;
+}
 
 /* ------------------------------------------------------------ drawing */
 
@@ -255,8 +285,16 @@ static void handle_xp_events(uint32_t events)
     }
 }
 
+static void show_label(const char *text, uint64_t now_us)
+{
+    view.label = text;
+    view.label_until_us = now_us + LABEL_SHOW_US;
+    display_invalidate(1U);
+}
+
 static void handle_event(const event_t *ev, uint64_t now_us,
-                         bool *a_hold_fired, reaction_id_t *next_test)
+                         bool *a_hold_fired, reaction_id_t *next_test,
+                         uint64_t *b_down_us)
 {
     if (ev->type == EV_TOUCH_PRESS) {
         if (view.state == DEMO_ENDED) {
@@ -287,12 +325,20 @@ static void handle_event(const event_t *ev, uint64_t now_us,
         }
         *a_hold_fired = false;
     } else if ((ev->type == EV_BUTTON_PRESS) && (ev->arg == BUTTON_B)) {
-        (void)reactions_play(*next_test);
-        view.label = reaction_name(*next_test);
-        view.label_until_us = now_us + LABEL_SHOW_US;
-        display_invalidate(1U);
-        *next_test = (reaction_id_t)(((uint32_t)*next_test + 1U)
-                                     % (uint32_t)REACT_COUNT);
+        *b_down_us = now_us;
+    } else if ((ev->type == EV_BUTTON_RELEASE) && (ev->arg == BUTTON_B)) {
+        /* buttons.c only does a hold event for A - time B here */
+        if ((now_us - *b_down_us) >= B_HOLD_US) {
+            tracking_on = !tracking_on;
+            tracker_reset_window(&trk, now_us);
+            show_label(tracking_on ? "tracking ON" : "tracking OFF", now_us);
+            printf("TRACK %s\n", tracking_on ? "on" : "off");
+        } else {
+            (void)reactions_play(*next_test);
+            show_label(reaction_name(*next_test), now_us);
+            *next_test = (reaction_id_t)(((uint32_t)*next_test + 1U)
+                                         % (uint32_t)REACT_COUNT);
+        }
     } else {
         /* barr-c wants the final else */
     }
@@ -308,6 +354,7 @@ int main(void)
 
     touch_init();
     buttons_init();
+    radar_init();
     feedback_init();
     servo_init();
 #if SERVO_PINS_CONFIRMED
@@ -316,6 +363,8 @@ int main(void)
 #endif
     motion_init();
     reactions_init();
+    tracker_cfg_t trk_cfg = tracker_config();
+    tracker_init(&trk, &trk_cfg, time_us_64());
 
     /* boot erase happens here, before the watchdog starts */
     persist_data_t saved;
@@ -334,6 +383,7 @@ int main(void)
     start_session();
 
     bool a_hold_fired = false;
+    uint64_t b_down_us = 0U;
     reaction_id_t next_test = REACT_GREET;
     bool boot_printed = false;
     uint64_t last_us = time_us_64();
@@ -348,7 +398,7 @@ int main(void)
 
         event_t ev;
         while (events_get(&ev)) {
-            handle_event(&ev, now_us, &a_hold_fired, &next_test);
+            handle_event(&ev, now_us, &a_hold_fired, &next_test, &b_down_us);
         }
 
         if (view.state == DEMO_STUDYING) {
@@ -360,6 +410,25 @@ int main(void)
         if ((view.label != NULL) && (now_us >= view.label_until_us)) {
             view.label = NULL;
             display_invalidate(1U);
+        }
+
+        radar_poll(now_us);
+        /* any pan motion - tracking or a reaction wiggle - blanks the radar, it sees its own head move */
+        bool moving = servo_moving(SERVO_PAN);
+        if (moving) {
+            tracker_note_motion(&trk, now_us);
+        }
+        ld2450_report_t report;
+        while (radar_next_report(&report, NULL)) {
+            tracker_feed(&trk, &report, moving, now_us);
+        }
+        if (tracking_on && (view.state == DEMO_STUDYING)) {
+            int32_t target = 0;
+            tracker_action_t action = tracker_decide(&trk, motion_heading(),
+                                                     &target, now_us);
+            if (action != TRACK_HOLD) {
+                (void)motion_track_to(target);
+            }
         }
 
         reactions_poll(now_us);
@@ -388,12 +457,16 @@ int main(void)
             printf("REACT t=%" PRIu32 " state=%s expr=%s xp=%" PRIu32
                    " level=%" PRIu32 " session_s=%" PRIu32 " saves=%" PRIu32
                    " seq=%" PRIu32 " free_pages=%" PRIu32 " save_us_max=%" PRIu32
-                   " motion=%d loop_max_us=%" PRIu32 "\n",
+                   " motion=%d track=%s heading=%" PRId32 " target_x=%" PRId32
+                   " target_y=%" PRId32 " radar_fps=%" PRIu32
+                   " loop_max_us=%" PRIu32 "\n",
                    (uint32_t)(now_us / 1000000U), state_names[view.state],
                    views[view.expr].name, xp.xp, xp_level(xp.xp),
                    (uint32_t)(xp.session_us / 1000000U), ps.log.saves,
                    ps.newest_seq, ps.free_pages, ps.max_save_us,
-                   motion_busy() ? 1 : 0, hs.loop_max_us);
+                   motion_busy() ? 1 : 0, tracking_on ? "on" : "off",
+                   motion_heading(), trk.last_x_mm, trk.last_y_mm,
+                   radar_stats().fps, hs.loop_max_us);
             health_reset_loop_max();
         }
     }
