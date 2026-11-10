@@ -31,6 +31,21 @@ TOL_DEG = 4.0          # final heading this close to the person = on target
 FALSE_MOVE = 10.0      # one false move costs as much as 10 s of lag
 MISS = 15.0            # never followed a real shift
 
+# what to do in each step, mirrors steps[] in pico/apps/track_tune/main.c.
+# printed by capture so the terminal works as the instruction screen too
+STEP_TEXT = {
+    "still": ("SIT STILL", "Sit centred. Read or look at the desk.", 20),
+    "typing": ("TYPE", "Type or write normally.", 20),
+    "fidget": ("FIDGET", "Lean back, stretch, look around. Stay seated.", 20),
+    "small_shift": ("SMALL SHIFT", "Shift your chair ~10 cm to YOUR left. Stay there.", 15),
+    "shift_left": ("SHIFT LEFT", "Move your chair ~30 cm to YOUR left. Sit still.", 15),
+    "shift_right": ("SHIFT RIGHT", "Move ~30 cm to YOUR right of centre. Sit still.", 20),
+    "back_centre": ("BACK TO CENTRE", "Move back to the centre. Sit still.", 15),
+    "walk_away": ("STEP AWAY", "Step sideways out of view. No need to leave.", 10),
+    "return": ("COME BACK", "Come back and sit centred.", 15),
+}
+STEP_ORDER = list(STEP_TEXT)
+
 GRID = {
     "deadband": [60, 80, 100, 120, 150],
     "confirm": [1, 2, 3],
@@ -166,10 +181,22 @@ def cmd_capture(port, out):
     buf = b""
     steps = 0
     readings = 0
+    step_name, step_end, last_left = None, 0.0, None
     with open(out, "w") as f:
         try:
             while True:
                 chunk = os.read(fd, 4096)
+                now = time.monotonic()
+                # live countdown on one line - the radar sends ~11 lines/s so this ticks
+                if step_name and now < step_end:
+                    left = int(step_end - now) + 1
+                    if left != last_left:
+                        last_left = left
+                        idx = STEP_ORDER.index(step_name) if step_name in STEP_ORDER else -1
+                        tail = ""
+                        if left <= 5 and 0 <= idx < len(STEP_ORDER) - 1:
+                            tail = f"   next: {STEP_TEXT[STEP_ORDER[idx + 1]][1]}"
+                        print(f"\r    {left:2d} s left{tail}\033[K", end="", flush=True)
                 if not chunk:
                     time.sleep(0.01)
                     continue
@@ -182,23 +209,29 @@ def cmd_capture(port, out):
                         readings += 1
                     elif line.startswith("S "):
                         if steps and readings == 0:
-                            print("    WARNING: no radar readings in that step - is the radar plugged in?")
+                            print("\n    WARNING: no radar readings in that step - is the radar plugged in?")
                         steps += 1
                         readings = 0
-                        print(f"  step {steps}: {line.split()[-1]}")
+                        step_name = line.split()[-1]
+                        title, what, secs = STEP_TEXT.get(step_name, (step_name, "", 0))
+                        step_end, last_left = now + secs, None
+                        print(f"\n\n  STEP {steps}/9  {title}\n  >>> {what}")
                     elif line.startswith("X "):
-                        print("  robot says:", line[2:])
+                        print("\n  robot says:", line[2:])
                     elif line.startswith("C "):
-                        print(f"  run started ({'live' if 'mode=live' in line else 'record'})")
+                        mode = "live" if "mode=live" in line else "record"
+                        print(f"\n  run started ({mode}). get ready - step 1 starts in 5 s:")
+                        print(f"  >>> {STEP_TEXT['still'][1]}")
                     elif line.startswith("E "):
+                        step_name = None
                         if "no_radar" in line:
-                            print("  run stopped: the radar stopped sending data. check its cable, then start again")
+                            print("\n  run stopped: the radar stopped sending data. check its cable, then start again")
                         elif "aborted" in line:
-                            print("  run aborted (A pressed). start again with A, or ctrl-c to quit")
+                            print("\n  run aborted (A pressed). start again with A, or ctrl-c to quit")
                             steps = 0
                             continue
                         else:
-                            print("  run finished")
+                            print("\n\n  run finished - log saved to", out)
                         return
         except KeyboardInterrupt:
             print("\nstopped")
