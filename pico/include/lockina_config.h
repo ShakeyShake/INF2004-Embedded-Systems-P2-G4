@@ -78,6 +78,10 @@
 #define RGB_LED_PIN              18U
 #define RGB_LED_COUNT            2U
 #define RGB_LED_BRIGHTNESS       32U   /* 0..255 scale on every colour */
+/* piezo is loudest at 50% duty, so volume = duty. 100 = full (old behaviour), 0 = silent.
+ * not linear - below ~5 it barely makes a sound. board mute switch still wins
+ */
+#define BUZZER_VOLUME_PCT        20U
 
 /* ---- Servos (SG90 pan-tilt gimbal) ---------------------------------- */
 /* S7 on 2026-10-28: GP12 and GP13 have nothing connected; GP14 drives

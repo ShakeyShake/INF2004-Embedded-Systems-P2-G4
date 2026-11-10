@@ -68,6 +68,14 @@
             font-size: 14px; font-weight: 600; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1d2330; color: #fff;
            padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; }
+  /* live test screen */
+  #test { display: none; }
+  .facebox { position: absolute; border: 3px solid #22c55e; border-radius: 8px; display: none; pointer-events: none; }
+  .result { font-size: 44px; font-weight: 800; text-transform: capitalize; line-height: 1.1; }
+  .result.none { color: var(--muted); font-size: 24px; }
+  .score { display: grid; grid-template-columns: 70px 1fr 44px; gap: 8px; align-items: center; font-size: 14px; margin: 8px 0; }
+  .score .bar { height: 12px; }
+  .meta { color: var(--muted); font-size: 13px; }
   @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .big { font-size: 48px; } }
 </style>
 </head>
@@ -90,6 +98,14 @@
     </div>
 
     <div class="cards" id="cards"></div>
+
+    <div class="panel row" style="margin-bottom:18px; justify-content:space-between">
+      <div>
+        <strong>Test the model</strong>
+        <div class="sub" style="margin:4px 0 0">Live webcam check of the trained int8 model. Needs section 7 of the notebook.</div>
+      </div>
+      <button class="btn primary" id="openTest" style="--c:#1d2330">Test the model</button>
+    </div>
 
     <div class="panel">
       <ul class="tips">
@@ -125,6 +141,28 @@
         <button class="btn" id="auto">Auto every 0.5 s <kbd>A</kbd></button>
         <button class="btn" id="undo">Undo last <kbd>Z</kbd></button>
         <div class="thumbs" id="thumbs"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- live test -->
+  <section id="test">
+    <div class="top">
+      <button class="btn" id="testBack">&larr; Back</button>
+      <span class="tag" style="--c:#1d2330">Live test</span>
+    </div>
+    <div class="layout">
+      <div class="stage" id="testStage">
+        <video id="testVideo" autoplay playsinline muted></video>
+        <div class="facebox" id="facebox"></div>
+      </div>
+      <div class="side">
+        <div class="panel">
+          <div class="result none" id="result">Starting...</div>
+          <div id="scores" style="margin-top:12px"></div>
+          <div class="meta" id="meta"></div>
+        </div>
+        <div class="prompt">Make each expression and watch the top label. Try different distances, lighting and head angles: whatever fails here will fail on the robot too.</div>
       </div>
     </div>
   </section>
@@ -287,7 +325,78 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape") closeCapture();
 });
 
-refresh();
+// ---------------------------------------------------------------- live test
+let testing = false;
+
+async function openTest() {
+  $("home").style.display = "none"; $("test").style.display = "block";
+  try {
+    if (!stream) stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    $("testVideo").srcObject = stream;
+  } catch (e) { toast("Camera blocked - allow camera access for this page"); return; }
+  testing = true;
+  testLoop();
+}
+
+function closeTest() {
+  testing = false;
+  $("test").style.display = "none"; $("home").style.display = "block";
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  history.replaceState(null, "", "/");
+  refresh();
+}
+
+function showResult(r) {
+  const box = $("facebox");
+  if (!r.face) {
+    $("result").className = "result none"; $("result").textContent = "No face found";
+    box.style.display = "none"; return;
+  }
+  $("result").className = "result";
+  $("result").textContent = r.label;
+  $("result").style.color = COLORS[r.label];
+  $("scores").innerHTML = state.classes.map((c, i) => `
+    <div class="score"><span style="text-transform:capitalize">${c}</span>
+    <div class="bar"><div style="width:${r.scores[i]}%;background:${COLORS[c]}"></div></div>
+    <span>${r.scores[i]}%</span></div>`).join("");
+  // preview is mirrored, the box coords are not
+  const [x, y, w, h] = r.box, [W, H] = r.size;
+  box.style.display = "block";
+  box.style.left = `${100 * (W - x - w) / W}%`; box.style.top = `${100 * y / H}%`;
+  box.style.width = `${100 * w / W}%`; box.style.height = `${100 * h / H}%`;
+  box.style.borderColor = COLORS[r.label];
+}
+
+async function testLoop() {
+  const v = $("testVideo"), cv = $("canvas");
+  let frames = 0, t0 = performance.now();
+  while (testing) {
+    if (!v.videoWidth) { await new Promise(r => setTimeout(r, 200)); continue; }
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
+    cv.getContext("2d").drawImage(v, 0, 0);
+    const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+    try {
+      const res = await fetch("/predict", { method: "POST", body: blob });
+      if (res.status === 503) {
+        $("result").className = "result none";
+        $("result").textContent = "Run section 7 in the notebook";
+        await new Promise(r => setTimeout(r, 1500)); continue;
+      }
+      const r = await res.json();
+      showResult(r);
+      frames++;
+      const fps = frames * 1000 / (performance.now() - t0);
+      $("meta").textContent = r.face ? `int8 inference ${r.ms} ms · ${fps.toFixed(1)} checks/s · raw ${r.raw.join(", ")}` : `${fps.toFixed(1)} checks/s`;
+    } catch (e) { toast("Notebook server not reachable"); await new Promise(r => setTimeout(r, 1500)); }
+    // ~4 checks/s is plenty and keeps the notebook kernel responsive
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+
+$("openTest").onclick = openTest;
+$("testBack").onclick = closeTest;
+
+refresh().then(() => { if (location.hash === "#test") openTest(); });
 </script>
 </body>
 </html>
