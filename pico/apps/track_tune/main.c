@@ -125,9 +125,14 @@ static void show(uint64_t now_us)
         line(4U, GFX_YELLOW, "then run track_tune.py");
         line(6U, GFX_GREY, "A: record  B: live");
     }
-    (void)snprintf(buf, sizeof buf, "x %" PRId32 " y %" PRId32 " fps %" PRIu32,
-                   trk.last_x_mm, trk.last_y_mm, radar_stats().fps);
-    line(8U, GFX_GREY, buf);
+    uint32_t fps = radar_stats().fps;
+    if (fps == 0U) {
+        line(8U, GFX_RED, "RADAR: NO DATA - check cable");
+    } else {
+        (void)snprintf(buf, sizeof buf, "radar %" PRIu32 " fps  x %" PRId32
+                       " y %" PRId32, fps, trk.last_x_mm, trk.last_y_mm);
+        line(8U, GFX_GREEN, buf);
+    }
     (void)snprintf(buf, sizeof buf, "head %" PRId32 " ddeg  moves %" PRIu32,
                    motion_heading(), moves);
     line(9U, GFX_GREY, buf);
@@ -155,6 +160,12 @@ static void print_cfg(void)
 
 static void start_run(bool live_run, uint64_t now_us)
 {
+    /* a run with a dead radar is 4.5 min of nothing - refuse up front */
+    if (radar_stats().fps == 0U) {
+        printf("X no radar data - check the radar cable and power, then press again\n");
+        feedback_play(TONE_ERROR);
+        return;
+    }
     live = live_run;
     moves = 0U;
     tracker_cfg_t cfg = lockina_tracker_cfg();
@@ -209,6 +220,7 @@ int main(void)
     feedback_leds(0U, 0U, 60U);
 
     uint64_t next_screen_us = 0U;
+    uint64_t radar_dead_since_us = 0U;
     uint64_t last_window_us = trk.window_start_us;
 
     for (;;) {
@@ -236,6 +248,22 @@ int main(void)
         }
 
         bool running = (state == RUN_GET_READY) || (state == RUN_STEP);
+        /* radar dropped out mid-run - the rest of the log would be empty, stop now */
+        if (running && (radar_stats().fps == 0U)) {
+            if (radar_dead_since_us == 0U) {
+                radar_dead_since_us = now_us;
+            } else if ((now_us - radar_dead_since_us) > 3000000ULL) {
+                printf("E %" PRIu32 " aborted no_radar\n", (uint32_t)(now_us / 1000U));
+                state = RUN_IDLE;
+                feedback_play(TONE_ERROR);
+                next_screen_us = 0U;
+            } else {
+                /* barr-c wants the final else */
+            }
+        } else {
+            radar_dead_since_us = 0U;
+        }
+        running = (state == RUN_GET_READY) || (state == RUN_STEP);
         if (running && (now_us >= step_end_us)) {
             next_step(now_us);
             next_screen_us = 0U;

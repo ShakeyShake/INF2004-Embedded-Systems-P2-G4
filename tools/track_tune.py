@@ -11,6 +11,7 @@ needs a host C compiler (cc). no pip packages.
 """
 import itertools
 import os
+import platform
 import random
 import re
 import subprocess
@@ -20,7 +21,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / "build-host" / "track_replay"
+# per-platform name - a binary built on another os in a shared folder won't run here
+BIN = ROOT / "build-host" / f"track_replay-{platform.system()}-{platform.machine()}"
 
 # step name -> what good tracking looks like there
 HOLD = {"still", "typing", "fidget", "small_shift"}      # any move is a false move
@@ -50,6 +52,14 @@ def build():
     subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-I", str(ROOT / "pico/apps/base_demo"),
                     "-I", str(ROOT / "pico/components/mmwave/include"),
                     *map(str, srcs), "-o", str(BIN)], check=True)
+
+
+def check_log(log):
+    text = Path(log).read_text()
+    if "\nR " not in text:
+        reason = "aborted" if "aborted" in text else "never got a radar reading"
+        sys.exit(f"{log}: no radar data in this log ({reason}). record it again - "
+                 "the tuner screen's bottom line must be green (radar ... fps) before you press A")
 
 
 def replay(log, **params):
@@ -96,6 +106,8 @@ def print_rows(rows):
 
 def cmd_score(logs, live=False, **params):
     build()
+    for log in logs:
+        check_log(log)
     grand = 0.0
     for log in logs:
         total, rows = score(replay(log, live=int(live), **params))
@@ -107,6 +119,8 @@ def cmd_score(logs, live=False, **params):
 
 def cmd_sweep(logs):
     build()
+    for log in logs:
+        check_log(log)
     base = sum(score(replay(l))[0] for l in logs)
     keys = list(GRID)
     results = []
@@ -151,6 +165,7 @@ def cmd_capture(port, out):
     print(f"logging {port} -> {out}. press A (record) or B (live) on the robot. ctrl-c to stop")
     buf = b""
     steps = 0
+    readings = 0
     with open(out, "w") as f:
         try:
             while True:
@@ -163,13 +178,27 @@ def cmd_capture(port, out):
                 for raw in lines:
                     line = raw.decode(errors="replace").rstrip("\r")
                     f.write(line + "\n")
-                    if line.startswith("S "):
+                    if line.startswith("R "):
+                        readings += 1
+                    elif line.startswith("S "):
+                        if steps and readings == 0:
+                            print("    WARNING: no radar readings in that step - is the radar plugged in?")
                         steps += 1
+                        readings = 0
                         print(f"  step {steps}: {line.split()[-1]}")
+                    elif line.startswith("X "):
+                        print("  robot says:", line[2:])
                     elif line.startswith("C "):
                         print(f"  run started ({'live' if 'mode=live' in line else 'record'})")
                     elif line.startswith("E "):
-                        print("  run finished" + (" (aborted)" if "aborted" in line else ""))
+                        if "no_radar" in line:
+                            print("  run stopped: the radar stopped sending data. check its cable, then start again")
+                        elif "aborted" in line:
+                            print("  run aborted (A pressed). start again with A, or ctrl-c to quit")
+                            steps = 0
+                            continue
+                        else:
+                            print("  run finished")
                         return
         except KeyboardInterrupt:
             print("\nstopped")
