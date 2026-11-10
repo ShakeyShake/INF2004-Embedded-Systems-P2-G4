@@ -43,6 +43,13 @@ set(LOCKINA_SOURCES
     ${LOCKINA_ROOT}/components/servo/src/servo.c
     ${LOCKINA_ROOT}/components/feedback/src/feedback.c
     ${LOCKINA_ROOT}/components/link/src/link.c
+    ${LOCKINA_ROOT}/components/xp/src/xp.c
+    ${LOCKINA_ROOT}/components/persist/src/persist_log.c
+    ${LOCKINA_ROOT}/components/persist/src/persist.c
+    ${LOCKINA_ROOT}/components/reactions/src/reaction_player.c
+    ${LOCKINA_ROOT}/components/reactions/src/reactions.c
+    ${LOCKINA_ROOT}/components/motion/src/motion_player.c
+    ${LOCKINA_ROOT}/components/motion/src/motion.c
     ${LOCKINA_SHARED}/lockina_link/src/lockina_link.c
 )
 set(LOCKINA_INCLUDES
@@ -56,6 +63,10 @@ set(LOCKINA_INCLUDES
     ${LOCKINA_ROOT}/components/servo/include
     ${LOCKINA_ROOT}/components/feedback/include
     ${LOCKINA_ROOT}/components/link/include
+    ${LOCKINA_ROOT}/components/xp/include
+    ${LOCKINA_ROOT}/components/persist/include
+    ${LOCKINA_ROOT}/components/reactions/include
+    ${LOCKINA_ROOT}/components/motion/include
     ${LOCKINA_SHARED}/lockina_link/include
 )
 
@@ -94,4 +105,9 @@ endif()
 lockina_add_app(lockina_ui_preview
     ${LOCKINA_ROOT}/apps/ui_preview/main.c
     ${LOCKINA_ROOT}/components/display/src/session_ui.c
+)
+
+# xp, flash persistence, reactions and servo moves (Olivia Lam)
+lockina_add_app(lockina_reactions_demo
+    ${LOCKINA_ROOT}/apps/reactions_demo/main.c
 )

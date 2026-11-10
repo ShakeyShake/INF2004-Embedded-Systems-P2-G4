@@ -31,6 +31,17 @@ $tests = @(
                    'pico/apps/base_demo/tracker.c');
        Include = @('pico/apps/base_demo',
                    'pico/components/mmwave/include') }
+    @{ Name = 'test_olivia_modules';
+       Sources = @('pico/tests/test_olivia_modules.c',
+                   'pico/components/xp/src/xp.c',
+                   'pico/components/persist/src/persist_log.c',
+                   'pico/components/reactions/src/reaction_player.c',
+                   'pico/components/motion/src/motion_player.c');
+       Include = @('pico/include',
+                   'pico/components/xp/include',
+                   'pico/components/persist/include',
+                   'pico/components/reactions/include',
+                   'pico/components/motion/include') }
 )
 
 $failed = 0

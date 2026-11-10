@@ -119,6 +119,19 @@
 #define SERVO_PULSE_MIN_US       500   /* absolute SG90 limits */
 #define SERVO_PULSE_MAX_US       2500
 
+/* ---- XP and level (Olivia Lam) -------------------------------------- */
+#define XP_US_PER_POINT          60000000ULL /* 1 xp per confirmed minute, FR6 */
+#define XP_PER_LEVEL             60U
+#define XP_CUE_EVERY_XP          30U   /* FR19 cue every 30 min of eligible time */
+/* 6 digits is all the xp box on screen fits - about 1.9 years of study */
+#define XP_MAX                   999999U
+
+/* ---- Flash persistence (Olivia Lam) --------------------------------- */
+/* 16 x 4 KB log just below the last sector. last sector stays P7's scratch area */
+#define PERSIST_SECTORS          16U
+#define PERSIST_ERASE_AHEAD      4U    /* sectors pre-erased at BOOT / IDLE_END = 64 saves */
+#define PERSIST_SAVE_EVERY_XP    10U   /* periodic save every 10 min of study */
+
 /* ---- Logic-analyser markers ---------------------------------------- */
 #define MARKER_A_PIN             1U
 #define MARKER_B_PIN             26U
