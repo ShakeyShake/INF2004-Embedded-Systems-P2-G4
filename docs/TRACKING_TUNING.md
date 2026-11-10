@@ -83,6 +83,18 @@ Seated at 45–75 cm, the radar's reported point spreads over about 40° even wh
 
 | Run | Settings | Cost | False moves | Worst error | Worst lag | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| live1 | chosen | | | | | tracking on (GP21) |
+| live1 | fixed 15° deadband | 85 | 1 | 13.7° | 19.9 s | tracking on. Calm while seated, but slow / short on shifts when further away |
+
+**Distance-based deadband (after live1).** A fixed 15° needs a 13 cm sideways move at 50 cm, but 40 cm at 1.5 m, so the head felt dead when sitting further back. The deadband is now a sideways distance (13 cm), turned into an angle at the person's distance: about 15° at 50 cm, 7° at 1 m, and never below 5°. Re-sweep over all four logs:
+
+| Settings | Cost | False moves | Median lag | Follow steps > 8° off | Worst error |
+| --- | --- | --- | --- | --- | --- |
+| Original (Shi Qi) | 779 | 54 | 2.6 s | 5 / 16 | 17.9° |
+| Fixed 15° | 319 | 17 | 4.0 s | 2 / 16 | 25.6° |
+| **Distance 13 cm + gate 10°, follow-up 3°** (now in `lockina_config.h`) | **239** | **11** | 4.7 s | **1 / 16** | **9.0°** |
+
+| Run | Settings | Cost | False moves | Worst error | Worst lag | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| live2 | distance 13 cm | | | | | tracking on (GP21) |
 
 On a synthetic recording (`track_tune.py synth`), the original settings cost 36: the shifts landed 7–9° short, and the head took 17 s to return to centre. The start values cost 6.6, with every shift within 1°. Real recordings decide the final numbers.

@@ -165,9 +165,28 @@ void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
         return;
     }
     if (tracker->count < TRACKER_MAX_SAMPLES) {
+        tracker->window_y[tracker->count] = target.y_mm;
         tracker->window[tracker->count++] = tracker->last_bearing_ddeg;
     }
     ++tracker->samples;
+}
+
+/* median distance of the window samples - same sort as window_median */
+static int32_t window_median_y(const tracker_t *tracker)
+{
+    int32_t sorted[TRACKER_MAX_SAMPLES];
+    uint32_t n = tracker->count;
+
+    for (uint32_t i = 0U; i < n; ++i) {
+        int32_t value = tracker->window_y[i];
+        uint32_t j = i;
+        while ((j > 0U) && (sorted[j - 1U] > value)) {
+            sorted[j] = sorted[j - 1U];
+            --j;
+        }
+        sorted[j] = value;
+    }
+    return sorted[(n - 1U) / 2U];
 }
 
 /* Median of the window (insertion sort of a copy; at most 32 values).
@@ -215,10 +234,21 @@ tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
         int32_t target = clamp32(tracker->last_median_ddeg,
                                  tracker->cfg.limit_ddeg);
         int32_t offset = target - current_ddeg;
-        int32_t threshold = tracker->cfg.deadband_ddeg;
+        int32_t deadband = tracker->cfg.deadband_ddeg;
+        if (tracker->cfg.deadband_mm > 0) {
+            int32_t y = window_median_y(tracker);
+            deadband = tracker_bearing_ddeg(tracker->cfg.deadband_mm, y);
+            if (deadband < tracker->cfg.deadband_min_ddeg) {
+                deadband = tracker->cfg.deadband_min_ddeg;
+            }
+        }
+        tracker->last_deadband_ddeg = deadband;
+        int32_t threshold = deadband;
         if ((tracker->cfg.follow_up_ddeg > 0)
             && (now_us < tracker->follow_up_until_us)) {
-            threshold = tracker->cfg.follow_up_ddeg;
+            /* never looser than the far-away deadband would be anyway */
+            threshold = (tracker->cfg.follow_up_ddeg < deadband)
+                ? tracker->cfg.follow_up_ddeg : deadband;
         }
         if (abs32(offset) > threshold) {
             /* The same move must be seen in consecutive windows: same

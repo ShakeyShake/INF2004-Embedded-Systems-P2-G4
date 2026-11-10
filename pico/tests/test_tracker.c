@@ -326,6 +326,23 @@ static void test_tuning(void)
     now += 4000U * MS;
     feed_n(&tr, 250, 1000, 5, &now);                 /* 5 deg back, window expired */
     assert(tracker_decide(&tr, landed, &target, now) == TRACK_HOLD);
+
+    /* distance deadband: close up a 10 cm lean (11 deg) is ignored, far away
+     * a 16 cm shift (only 7.6 deg) still moves the head
+     */
+    cfg = make_cfg();
+    cfg.confirm_windows = 1U;
+    cfg.period_us = 500U * 1000U;
+    cfg.deadband_ddeg = 150;
+    cfg.deadband_mm = 130;
+    cfg.deadband_min_ddeg = 50;
+    tracker_init(&tr, &cfg, now);
+    feed_n(&tr, 100, 500, 5, &now);                  /* 11.3 deg at 50 cm */
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    assert(tr.last_deadband_ddeg > 140 && tr.last_deadband_ddeg < 150);
+    feed_n(&tr, 160, 1200, 5, &now);                 /* 7.6 deg at 1.2 m */
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE);
+    assert(tr.last_deadband_ddeg >= 50 && tr.last_deadband_ddeg < 70);
     puts("tracker tuning ok");
 }
 

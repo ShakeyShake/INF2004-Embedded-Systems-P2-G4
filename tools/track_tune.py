@@ -50,15 +50,17 @@ STEP_ORDER = list(STEP_TEXT)
 GRID = {
     # seated at 50-75 cm the radar point wanders ~40 deg across the body (record1),
     # so the useful range is big deadbands and long windows
-    "deadband": [100, 150, 200, 250],
+    "deadband": [100, 150],       # only used when deadband_mm is 0
+    "deadband_mm": [0, 100, 130, 160, 200],
+    "deadband_min": [50, 80],
     "confirm": [2, 3, 4],
-    "period": [500, 700, 1000, 1500],
-    "fast": [0, 300],
-    "spread": [0, 80, 120, 160],
+    "period": [500, 700, 1000],
     "gate": [0, 100, 150],
     "follow": [0, 30, 50],
 }
-FIXED = {"lock": 1500, "follow_ms": 3000}   # not worth sweeping, set when a knob needs them
+# fast + spread both lost every sweep on real logs - kept off. live=0 so a live log
+# replays as raw data (head motion simulated) instead of its recorded decisions
+FIXED = {"lock": 1500, "follow_ms": 3000, "fast": 0, "spread": 0, "live": 0}
 
 
 def build():
@@ -146,7 +148,7 @@ def cmd_sweep(logs):
     build()
     for log in logs:
         check_log(log)
-    base = sum(score(replay(l))[0] for l in logs)
+    base = sum(score(replay(l, live=0))[0] for l in logs)
     keys = list(GRID)
     results = []
     combos = list(itertools.product(*GRID.values()))
@@ -164,13 +166,13 @@ def cmd_sweep(logs):
     best = results[0][1]
     # ties are common - among the top costs prefer the calmest settings (bigger deadband, more confirm)
     near = [p for c, p in results if c <= results[0][0] + 0.5]
-    best = max(near, key=lambda p: (p["deadband"], p["confirm"], -p["fast"]))
+    best = max(near, key=lambda p: (p["confirm"], p["deadband_mm"], p["deadband"]))
     print("\nsuggested lockina_config.h:")
     print(f"  #define TRACK_DEADBAND_DDEG      {best['deadband']}")
     print(f"  #define TRACK_CONFIRM_WINDOWS    {best['confirm']}U")
     print(f"  #define TRACK_PERIOD_MS          {best['period']}U")
-    print(f"  #define TRACK_FAST_OFFSET_DDEG   {best['fast']}")
-    print(f"  #define TRACK_MAX_SPREAD_DDEG    {best['spread']}")
+    print(f"  #define TRACK_DEADBAND_MM        {best['deadband_mm']}")
+    print(f"  #define TRACK_DEADBAND_MIN_DDEG  {best['deadband_min']}")
     print(f"  #define TRACK_GATE_DDEG          {best['gate']}")
     print(f"  #define TRACK_FOLLOW_UP_DDEG     {best['follow']}")
     print("\nbreakdown for the suggestion:")

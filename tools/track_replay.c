@@ -86,6 +86,8 @@ int main(int argc, char **argv)
             cfg.lock_us = (uint32_t)cfg_get(line, "lock", 0) * 1000U;
             cfg.follow_up_ddeg = cfg_get(line, "follow", 0);
             cfg.follow_up_us = (uint32_t)cfg_get(line, "follow_ms", 0) * 1000U;
+            cfg.deadband_mm = cfg_get(line, "deadband_mm", 0);
+            cfg.deadband_min_ddeg = cfg_get(line, "deadband_min", 0);
             cfg.radar_sign = cfg_get(line, "sign", cfg.radar_sign);
             cfg.radar_offset_ddeg = cfg_get(line, "offset", 0);
             cfg.limit_ddeg = cfg_get(line, "limit", cfg.limit_ddeg);
@@ -119,6 +121,8 @@ int main(int argc, char **argv)
         else if (!strcmp(key, "lock")) cfg.lock_us = (uint32_t)v * 1000U;
         else if (!strcmp(key, "follow")) cfg.follow_up_ddeg = (int32_t)v;
         else if (!strcmp(key, "follow_ms")) cfg.follow_up_us = (uint32_t)v * 1000U;
+        else if (!strcmp(key, "deadband_mm")) cfg.deadband_mm = (int32_t)v;
+        else if (!strcmp(key, "deadband_min")) cfg.deadband_min_ddeg = (int32_t)v;
         else if (!strcmp(key, "deg_s")) deg_s = (int32_t)v;
         else if (!strcmp(key, "live")) live = (int)v;
         else fprintf(stderr, "unknown key %s\n", key);

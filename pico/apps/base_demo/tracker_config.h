@@ -30,6 +30,8 @@ static inline tracker_cfg_t lockina_tracker_cfg(void)
     cfg.lock_us = TRACK_LOCK_MS * 1000U;
     cfg.follow_up_ddeg = TRACK_FOLLOW_UP_DDEG;
     cfg.follow_up_us = TRACK_FOLLOW_UP_MS * 1000U;
+    cfg.deadband_mm = TRACK_DEADBAND_MM;
+    cfg.deadband_min_ddeg = TRACK_DEADBAND_MIN_DDEG;
     return cfg;
 }
 

@@ -45,6 +45,13 @@ typedef struct {
      */
     int32_t follow_up_ddeg;
     uint32_t follow_up_us;
+    /* deadband as a sideways distance instead of an angle. the same 15 deg is
+     * 13 cm at 50 cm away but 40 cm at 1.5 m - far away it felt dead.
+     * > 0: deadband = angle of deadband_mm at the person's distance, never
+     * below deadband_min_ddeg. 0 = fixed deadband_ddeg (original)
+     */
+    int32_t deadband_mm;
+    int32_t deadband_min_ddeg;
 } tracker_cfg_t;
 
 typedef enum {
@@ -58,6 +65,7 @@ typedef enum {
 typedef struct {
     tracker_cfg_t cfg;
     int32_t window[TRACKER_MAX_SAMPLES];  /* bearings in this window */
+    int32_t window_y[TRACKER_MAX_SAMPLES];  /* distance of each, for deadband_mm */
     uint32_t count;
     int32_t pending_ddeg;      /* candidate target waiting for confirmation */
     uint32_t streak;           /* consecutive windows agreeing with it */
@@ -75,6 +83,7 @@ typedef struct {
     uint32_t last_count;
     int32_t last_median_ddeg;
     int32_t last_spread_ddeg;
+    int32_t last_deadband_ddeg;
     uint32_t gated_out;         /* samples dropped by the gate */
     uint32_t spread_skips;      /* windows skipped as too noisy */
     /* Counters for the log */

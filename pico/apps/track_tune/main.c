@@ -157,6 +157,7 @@ static void print_cfg(void)
            " min_samples=%" PRIu32 " settle=%" PRIu32 " fast=%" PRId32
            " spread=%" PRId32 " gate=%" PRId32 " lock=%" PRIu32 " sign=%" PRId32
            " follow=%" PRId32 " follow_ms=%" PRIu32
+           " deadband_mm=%" PRId32 " deadband_min=%" PRId32
            " offset=%" PRId32 " limit=%" PRId32 " min_mm=%" PRId32
            " max_mm=%" PRId32 " speed_min=%" PRId32 " return=%" PRIu32
            " return_on=%d deg_s=%d\n",
@@ -164,7 +165,8 @@ static void print_cfg(void)
            c->period_us / 1000U, c->min_samples, c->settle_us / 1000U,
            c->fast_offset_ddeg, c->max_spread_ddeg, c->gate_ddeg,
            c->lock_us / 1000U, c->radar_sign, c->follow_up_ddeg,
-           c->follow_up_us / 1000U, c->radar_offset_ddeg,
+           c->follow_up_us / 1000U, c->deadband_mm, c->deadband_min_ddeg,
+           c->radar_offset_ddeg,
            c->limit_ddeg, c->min_range_mm, c->max_range_mm, c->speed_min_cm_s,
            c->return_us / 1000U, c->return_enabled ? 1 : 0, SERVO_MAX_DEG_PER_S);
 }

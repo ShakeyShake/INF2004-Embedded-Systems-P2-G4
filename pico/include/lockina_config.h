@@ -172,8 +172,13 @@
 #define TRACK_MAX_SPREAD_DDEG    0     /* off - desk range is always wide */
 #define TRACK_GATE_DDEG          100   /* stick within 10 deg of last target */
 #define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
-#define TRACK_FOLLOW_UP_DDEG     50    /* 3 s after a move: fix > 5 deg */
+#define TRACK_FOLLOW_UP_DDEG     30    /* 3 s after a move: fix > 3 deg */
 #define TRACK_FOLLOW_UP_MS       3000U
+/* deadband as sideways distance: 15 deg at 50 cm, 7 deg at 1 m, 5 deg floor.
+ * fixed 15 deg felt dead when sitting further back (live1, 4-log sweep)
+ */
+#define TRACK_DEADBAND_MM        130
+#define TRACK_DEADBAND_MIN_DDEG  50    /* floor for it when far away */
 #define RETURN_CENTRE_MS         10000U
 #define RETURN_CENTRE_ENABLED    1
 /* Sign confirmed on 2026-10-28: the head follows the user. Offset 0
