@@ -125,9 +125,14 @@ static void show(uint64_t now_us)
         line(4U, GFX_YELLOW, "then run track_tune.py");
         line(6U, GFX_GREY, "A: record  B: live");
     }
-    uint32_t fps = radar_stats().fps;
+    radar_stats_t rs = radar_stats();
+    uint32_t fps = rs.fps;
     if (fps == 0U) {
-        line(8U, GFX_RED, "RADAR: NO DATA - check cable");
+        /* bytes tells power/wiring apart from garbled data - no serial needed to triage */
+        line(7U, GFX_RED, "RADAR: NO DATA");
+        (void)snprintf(buf, sizeof buf, "bytes %" PRIu32 " frames %" PRIu32
+                       " bad %" PRIu32, rs.bytes, rs.frames, rs.bad_frames);
+        line(8U, GFX_RED, buf);
     } else {
         (void)snprintf(buf, sizeof buf, "radar %" PRIu32 " fps  x %" PRId32
                        " y %" PRId32, fps, trk.last_x_mm, trk.last_y_mm);
