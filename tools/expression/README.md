@@ -1,17 +1,18 @@
-# Plan A expression data capture
+# Plan A expression photo capture
 
-`capture_faces.py` collects training photos from the XIAO camera through
-its existing `/capture` page, then crops the face to 96x96 grayscale.
+`capture_photos.ipynb` collects training photos (happy, upset, neutral)
+from the XIAO camera through its existing `/capture` page, with a live
+preview and a "10/60 happy" counter. Helpers are in `expression_tools.py`.
+Laptop only: nothing here runs on the Pico or the XIAO.
 
-1. Give the XIAO Wi-Fi (`xiao/src/secrets.h`), flash it and note the IP it
-   prints. Open `http://<ip>/` once to check the picture.
-2. `pip install opencv-python numpy`
-3. One run per session (different lighting, place or time of day):
-   `python tools/expression/capture_faces.py capture --xiao <ip> --session desk_day`
-   SPACE starts a burst of 60 photos per class; move your head a little
-   during each burst. Frames without a face are not saved.
-4. After all sessions: `python tools/expression/capture_faces.py prepare`
+1. Give the XIAO Wi-Fi (`xiao/src/secrets.h`), flash it, note its IP.
+2. `pip install opencv-python numpy ipywidgets`, then open the notebook in
+   VS Code or Jupyter.
+3. Set the IP and a session name, run the cells and use the buttons.
+   Each run saves into a new folder
+   `../lockina_expression_data/raw/<session>_<date-time>/`.
+4. After all sessions, run the last cell to crop faces to 96x96 grayscale.
 
-Target: about 300 photos per class (5 sessions x 60), at least 150.
-Photos are stored in `../lockina_expression_data`, outside the repo, and
-are deleted after the Plan A evaluation (Week 6 NFR12).
+Target: about 300 photos per expression (5 sessions x 60), at least 150.
+Photos stay outside the repo and are deleted after the Plan A evaluation
+(Week 6 NFR12).
