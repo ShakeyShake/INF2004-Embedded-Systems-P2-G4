@@ -69,11 +69,20 @@ python3 tools/track_tune.py live logs/live1.log
 
 ### Results
 
+Three record runs on 2026-11-11 (record1, record2, record3). All settings were replayed against all three, 9 steps each:
+
+| Settings | Cost | False moves | Median lag | Worst lag | Worst error |
+| --- | --- | --- | --- | --- | --- |
+| Original (Shi Qi) | 570 | 42 | 2.6 s | 6.7 s | 17.9° |
+| **Chosen**: deadband 15°, 3 × 700 ms, gate 10°, follow-up 5° | **162** | **10** | 4.0 s | 7.6 s | **4.5°** |
+| Lowest cost: deadband 10°, 4 × 700 ms, no gate / follow-up | 125 | 4 | 8.2 s | 13.2 s | 11.6° |
+
+The lowest-cost settings move least, but take about 8 s to follow and can end 12° off. The chosen settings cut false moves by 76% and land within 4.5°, so they follow "accurately, without chasing small movements".
+
+Seated at 45–75 cm, the radar's reported point spreads over about 40° even when the person is still (it jumps between shoulders, arms and head), so some false moves are hard to avoid at desk range. In record3 the person sat closer than asked (44–63 cm) and partly beyond the ±30° pan limit, which explains most of its remaining cost.
+
 | Run | Settings | Cost | False moves | Worst error | Worst lag | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| record1 | original | | | | | |
-| record1 | start values | | | | | |
-| record1+2 | sweep best | | | | | |
-| live1 | sweep best | | | | | |
+| live1 | chosen | | | | | tracking on (GP21) |
 
 On a synthetic recording (`track_tune.py synth`), the original settings cost 36: the shifts landed 7–9° short, and the head took 17 s to return to centre. The start values cost 6.6, with every shift within 1°. Real recordings decide the final numbers.
