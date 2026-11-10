@@ -162,6 +162,16 @@
           <div id="scores" style="margin-top:12px"></div>
           <div class="meta" id="meta"></div>
         </div>
+        <div class="banner" id="stale" style="display:none; background:#fee2e2; color:#991b1b">
+          The notebook is running old code. Close the notebook tab without saving, reopen it,
+          click Restart, then run section 1, section 2 and section 7 again.
+        </div>
+        <div class="panel">
+          <strong>How obvious before it counts</strong>
+          <div class="meta" style="margin:4px 0 10px">Neutral is the default. Slide right to make happy / upset need a clearer face.</div>
+          <div id="sliders"></div>
+          <button class="btn" id="saveMargins" style="margin-top:8px">Save as default</button>
+        </div>
         <div class="panel row" style="gap:12px; align-items:center">
           <img id="seen" width="96" height="96" style="border-radius:8px; image-rendering:pixelated; background:#eee" alt="">
           <div class="meta">What the model sees: your face, cropped and evened out for lighting. If this looks like mush in the dark, the guess will be too.</div>
@@ -331,6 +341,24 @@ document.addEventListener("keydown", e => {
 
 // ---------------------------------------------------------------- live test
 let testing = false;
+let margins = null;     // per class, neutral stays 0
+
+function buildSliders() {
+  $("sliders").innerHTML = state.classes.map((c, i) => c === "neutral" ? "" : `
+    <div class="score"><span style="text-transform:capitalize">${c}</span>
+    <input type="range" min="0" max="128" step="4" value="${margins[i]}" data-i="${i}">
+    <span id="mval${i}">${margins[i]}</span></div>`).join("");
+  $("sliders").querySelectorAll("input").forEach(el => el.oninput = () => {
+    margins[+el.dataset.i] = +el.value;
+    $("mval" + el.dataset.i).textContent = el.value;
+  });
+}
+
+$("saveMargins").onclick = async () => {
+  if (!margins) return;
+  const res = await fetch(`/margins?m=${margins.join(",")}`, { method: "POST" });
+  toast(res.ok ? "Saved - the export for the XIAO uses these now" : "Save failed: " + await res.text());
+};
 
 async function openTest() {
   $("home").style.display = "none"; $("test").style.display = "block";
@@ -381,17 +409,20 @@ async function testLoop() {
     cv.getContext("2d").drawImage(v, 0, 0);
     const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
     try {
-      const res = await fetch("/predict", { method: "POST", body: blob });
+      const q = margins ? `?m=${margins.join(",")}` : "";
+      const res = await fetch("/predict" + q, { method: "POST", body: blob });
       if (res.status === 503) {
         $("result").className = "result none";
         $("result").textContent = "Run section 7 in the notebook";
         await new Promise(r => setTimeout(r, 1500)); continue;
       }
       const r = await res.json();
+      $("stale").style.display = (r.face && r.crop === undefined) ? "block" : "none";
+      if (!margins && r.margins) { margins = r.margins.slice(); buildSliders(); }
       showResult(r);
       frames++;
       const fps = frames * 1000 / (performance.now() - t0);
-      $("meta").textContent = r.face ? `int8 inference ${r.ms} ms · ${fps.toFixed(1)} checks/s · raw ${r.raw.join(", ")} · neutral margin ${r.margin}` : `${fps.toFixed(1)} checks/s`;
+      $("meta").textContent = r.face ? `int8 inference ${r.ms} ms · ${fps.toFixed(1)} checks/s · raw ${r.raw.join(", ")}` : `${fps.toFixed(1)} checks/s`;
     } catch (e) { toast("Notebook server not reachable"); await new Promise(r => setTimeout(r, 1500)); }
     // ~4 checks/s is plenty and keeps the notebook kernel responsive
     await new Promise(r => setTimeout(r, 200));

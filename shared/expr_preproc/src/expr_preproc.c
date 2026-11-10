@@ -36,7 +36,7 @@ void expr_equalize(uint8_t *pixels, uint32_t count)
 }
 
 uint32_t expr_decide(const int8_t *scores, uint32_t count, uint32_t neutral_index,
-                     int32_t margin)
+                     const int32_t *margins)
 {
     uint32_t best = 0U;
     for (uint32_t i = 1U; i < count; ++i) {
@@ -44,8 +44,8 @@ uint32_t expr_decide(const int8_t *scores, uint32_t count, uint32_t neutral_inde
             best = i;
         }
     }
-    if ((margin > 0) && (best != neutral_index)
-        && (((int32_t)scores[best] - (int32_t)scores[neutral_index]) < margin)) {
+    if ((best != neutral_index)
+        && (((int32_t)scores[best] - (int32_t)scores[neutral_index]) < margins[best])) {
         return neutral_index;
     }
     return best;

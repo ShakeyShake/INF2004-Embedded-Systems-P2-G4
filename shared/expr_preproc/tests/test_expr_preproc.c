@@ -35,14 +35,18 @@ int main(void)
     expr_equalize(px, SIDE * SIDE);
     assert((px[0] == 77U) && (px[(SIDE * SIDE) - 1U] == 77U));
 
-    /* neutral margin: happy 0, neutral 1, upset 2 */
+    /* margins: happy 0, neutral 1, upset 2 */
+    const int32_t none[3] = {0, 0, 0};
+    const int32_t strict[3] = {32, 0, 24};
     const int8_t close_call[3] = {-20, 10, 18};
     const int8_t clear_upset[3] = {-20, 10, 60};
-    assert(expr_decide(close_call, 3U, 1U, 0) == 2U);
-    assert(expr_decide(close_call, 3U, 1U, 16) == 1U);
-    assert(expr_decide(clear_upset, 3U, 1U, 16) == 2U);
+    const int8_t small_smile[3] = {30, 10, -40};
+    assert(expr_decide(close_call, 3U, 1U, none) == 2U);
+    assert(expr_decide(close_call, 3U, 1U, strict) == 1U);
+    assert(expr_decide(clear_upset, 3U, 1U, strict) == 2U);
+    assert(expr_decide(small_smile, 3U, 1U, strict) == 1U);   /* 20 < 32 */
     const int8_t neutral_wins[3] = {-5, 40, 39};
-    assert(expr_decide(neutral_wins, 3U, 1U, 16) == 1U);
+    assert(expr_decide(neutral_wins, 3U, 1U, strict) == 1U);
     puts("expr_preproc tests passed.");
     return 0;
 }
