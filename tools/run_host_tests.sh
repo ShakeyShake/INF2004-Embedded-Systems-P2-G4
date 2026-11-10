@@ -38,4 +38,7 @@ run test_olivia_modules -Ipico/include -Ipico/components/xp/include \
     pico/components/persist/src/persist_log.c pico/components/reactions/src/reaction_player.c \
     pico/components/motion/src/motion_player.c
 
+run test_expr_preproc -Ishared/expr_preproc/include \
+    shared/expr_preproc/tests/test_expr_preproc.c shared/expr_preproc/src/expr_preproc.c
+
 [ "$failed" -eq 0 ] && echo "All host tests passed." || { echo "$failed host test(s) failed"; exit 1; }

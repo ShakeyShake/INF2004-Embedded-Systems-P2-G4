@@ -14,7 +14,10 @@ typedef enum {
 
 #define EXPR_INPUT_SIDE      (96U)
 #define EXPR_INPUT_ZERO      (-128)   /* int8 = gray + this, scale is 1 */
-#define EXPR_OUTPUT_ZERO     (-23)
+#define EXPR_OUTPUT_ZERO     (-25)
+#define EXPR_EQUALIZE        (1)   /* expr_equalize() the 96x96 crop first - trained that way */
+/* happy / upset need to beat neutral by this many output steps, else report neutral */
+#define EXPR_NEUTRAL_MARGIN  (16)
 
 extern const uint8_t g_expression_model[];
 extern const uint32_t g_expression_model_len;

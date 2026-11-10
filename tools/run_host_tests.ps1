@@ -42,6 +42,10 @@ $tests = @(
                    'pico/components/persist/include',
                    'pico/components/reactions/include',
                    'pico/components/motion/include') }
+    @{ Name = 'test_expr_preproc';
+       Sources = @('shared/expr_preproc/tests/test_expr_preproc.c',
+                   'shared/expr_preproc/src/expr_preproc.c');
+       Include = 'shared/expr_preproc/include' }
 )
 
 $failed = 0

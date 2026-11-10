@@ -162,6 +162,10 @@
           <div id="scores" style="margin-top:12px"></div>
           <div class="meta" id="meta"></div>
         </div>
+        <div class="panel row" style="gap:12px; align-items:center">
+          <img id="seen" width="96" height="96" style="border-radius:8px; image-rendering:pixelated; background:#eee" alt="">
+          <div class="meta">What the model sees: your face, cropped and evened out for lighting. If this looks like mush in the dark, the guess will be too.</div>
+        </div>
         <div class="prompt">Make each expression and watch the top label. Try different distances, lighting and head angles: whatever fails here will fail on the robot too.</div>
       </div>
     </div>
@@ -354,6 +358,7 @@ function showResult(r) {
   }
   $("result").className = "result";
   $("result").textContent = r.label;
+  if (r.crop) $("seen").src = "data:image/png;base64," + r.crop;
   $("result").style.color = COLORS[r.label];
   $("scores").innerHTML = state.classes.map((c, i) => `
     <div class="score"><span style="text-transform:capitalize">${c}</span>
@@ -386,7 +391,7 @@ async function testLoop() {
       showResult(r);
       frames++;
       const fps = frames * 1000 / (performance.now() - t0);
-      $("meta").textContent = r.face ? `int8 inference ${r.ms} ms · ${fps.toFixed(1)} checks/s · raw ${r.raw.join(", ")}` : `${fps.toFixed(1)} checks/s`;
+      $("meta").textContent = r.face ? `int8 inference ${r.ms} ms · ${fps.toFixed(1)} checks/s · raw ${r.raw.join(", ")} · neutral margin ${r.margin}` : `${fps.toFixed(1)} checks/s`;
     } catch (e) { toast("Notebook server not reachable"); await new Promise(r => setTimeout(r, 1500)); }
     // ~4 checks/s is plenty and keeps the notebook kernel responsive
     await new Promise(r => setTimeout(r, 200));
