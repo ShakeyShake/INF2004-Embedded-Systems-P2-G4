@@ -24,6 +24,9 @@ static bool was_up;
 static uint8_t next_req_id = 1U;
 static int health_id = -1;
 static link_thumb_fn thumb_handler;
+static link_presence_t presence = {false, false, 0U, LL_PRESENCE_NO_BOX,
+                                   0U, 0U};
+static bool presence_seen;
 
 static void link_isr(void)
 {
@@ -73,6 +76,24 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
         printf("TELEGRAM: episode %lu %s\n",
                (unsigned long)ll_get_u32(frame->payload),
                status_names[frame->payload[4]]);
+        break;
+    }
+    case LL_PRESENCE: {
+        if ((frame->len < LL_PRESENCE_LEN) || (frame->payload[0] > 1U)) {
+            break;
+        }
+        bool present = frame->payload[0] != 0U;
+        if (!presence_seen || (present != presence.present)) {
+            (void)events_post_simple(EV_PRESENCE, present ? 1U : 0U,
+                                     (int32_t)frame->payload[1], 0,
+                                     ll.now_us);
+        }
+        presence_seen = true;
+        presence.present = present;
+        presence.people = frame->payload[1];
+        presence.centre_x = frame->payload[2];
+        presence.height = frame->payload[3];
+        presence.at_us = ll.now_us;
         break;
     }
     case LL_THUMB_DATA: {
@@ -203,6 +224,14 @@ bool link_request_notify_absence(uint32_t episode_id)
 
     next_req_id = (uint8_t)((req == 255U) ? 1U : req + 1U);
     return true;
+}
+
+link_presence_t link_presence(uint64_t now_us)
+{
+    link_presence_t copy = presence;
+    copy.valid = presence_seen && (now_us >= presence.at_us)
+        && ((now_us - presence.at_us) < LL_PRESENCE_STALE_US);
+    return copy;
 }
 
 link_stats_t link_stats(void)

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "app.h"
 
 #define BOUNDARY "frame"
@@ -14,13 +15,34 @@ static esp_err_t index_handler(httpd_req_t *req)
 {
     static const char html[] =
         "<!doctype html><html><head><meta name=viewport content='width=device-width'>"
-        "<title>LOCKINA camera</title></head>"
-        "<body style='margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center'>"
+        "<title>LOCKINA camera</title><style>"
+        "body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center}"
+        "#w{position:relative;display:inline-block;max-width:100%}"
+        "#s{display:block;max-width:100%}"
+        "#c{position:absolute;left:0;top:0;width:100%;height:100%}"
+        "a{color:#8cf}</style></head><body>"
         "<h3>LOCKINA camera</h3>"
-        "<img id=s style='max-width:100%'>"
-        "<p><a style='color:#8cf' href='/capture'>Take photo</a> | "
-        "<a style='color:#8cf' href='/last.jpg'>Last photo from the Pico</a></p>"
-        "<script>s.src=location.protocol+'//'+location.hostname+':81/stream'</script>"
+        "<h2 id=p>Person: ...</h2>"
+        "<div id=w><img id=s><canvas id=c></canvas></div>"
+        "<p id=i></p>"
+        "<p><a href='/capture'>Take photo</a> | "
+        "<a href='/last.jpg'>Last photo from the Pico</a> | "
+        "<a href='/presence'>Presence (JSON)</a></p>"
+        "<script>s.src=location.protocol+'//'+location.hostname+':81/stream';"
+        /* Boxes are in % of the frame, so they scale with the image. */
+        "function draw(d){const W=s.clientWidth,H=s.clientHeight;"
+        "c.width=W;c.height=H;const g=c.getContext('2d');"
+        "g.lineWidth=3;g.font='16px sans-serif';"
+        "d.boxes.forEach((b,k)=>{g.strokeStyle=g.fillStyle=k?'#ff0':'#0f0';"
+        "g.strokeRect(b[0]*W/100,b[1]*H/100,(b[2]-b[0])*W/100,(b[3]-b[1])*H/100);"
+        "g.fillText('person',b[0]*W/100+4,b[1]*H/100+18)});"
+        "p.textContent=d.present?'Someone is here':'Room is empty';"
+        "p.style.color=d.present?'#6f6':'#aaa';"
+        "i.textContent='seen now: '+d.people+' | detect '+d.last_ms+' ms | frames '"
+        "+d.frames+' | skipped '+d.skipped+' | '+(d.present?'present':'empty')"
+        "+' for '+d.for_s+' s'}"
+        "setInterval(()=>fetch('/presence').then(r=>r.json()).then(draw)"
+        ".catch(()=>{}),500)</script>"
         "</body></html>";
     httpd_resp_set_type(req, "text/html");
     return httpd_resp_send(req, html, HTTPD_RESP_USE_STRLEN);
@@ -56,6 +78,30 @@ static esp_err_t last_handler(httpd_req_t *req)
     esp_err_t res = httpd_resp_send(req, (const char *)data, (ssize_t)length);
     last_capture_put();
     return res;
+}
+
+/* "/presence" : the person detector's latest result as JSON */
+static esp_err_t presence_handler(httpd_req_t *req)
+{
+    char json[384];
+    presence_t p = presence_get();
+    int64_t since_s = (esp_timer_get_time() - p.since_us) / 1000000;
+    int n = snprintf(json, sizeof json,
+                     "{\"present\":%s,\"people\":%u,\"centre_x\":%u,"
+                     "\"height\":%u,\"for_s\":%lld,\"frames\":%lu,"
+                     "\"skipped\":%lu,\"last_ms\":%lu,\"boxes\":[",
+                     p.present ? "true" : "false", p.people, p.centre_x,
+                     p.height, (long long)since_s, (unsigned long)p.frames,
+                     (unsigned long)p.skipped, (unsigned long)p.last_ms);
+    /* About 22 bytes per box, 4 boxes at most: always fits. */
+    for (unsigned int k = 0U; (k < p.boxes) && (k < PRESENCE_BOXES); ++k) {
+        n += snprintf(&json[n], sizeof json - (size_t)n,
+                      "%s[%u,%u,%u,%u]", (k > 0U) ? "," : "",
+                      p.box[k][0], p.box[k][1], p.box[k][2], p.box[k][3]);
+    }
+    n += snprintf(&json[n], sizeof json - (size_t)n, "]}");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, json, n);
 }
 
 /* "/stream" : MJPEG video, runs until the browser disconnects */
@@ -98,6 +144,8 @@ void web_start(void)
         httpd_register_uri_handler(web, &index);
         httpd_register_uri_handler(web, &capture);
         httpd_register_uri_handler(web, &last);
+        httpd_uri_t presence = { .uri = "/presence", .method = HTTP_GET, .handler = presence_handler };
+        httpd_register_uri_handler(web, &presence);
     }
 
     cfg.server_port = 81;

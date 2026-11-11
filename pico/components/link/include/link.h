@@ -7,7 +7,8 @@
  * nothing here ever waits for the XIAO.
  *
  * Posts EV_LINK_UP / EV_LINK_DOWN / EV_LINK_HELLO, EV_CAPTURE_DONE,
- * EV_CAPTURE_FAILED and EV_MOTION_ACKED. Photo preview rows
+ * EV_CAPTURE_FAILED, EV_MOTION_ACKED and EV_PRESENCE (on change).
+ * Photo preview rows
  * (THUMB_DATA) are too many for the event inbox, so they go straight to
  * a handler the app sets.
  */
@@ -32,6 +33,20 @@ typedef struct {
 typedef void (*link_thumb_fn)(uint8_t req_id, uint16_t first_pixel,
                               const uint16_t *pixels, uint8_t count);
 
+/* Latest person detection from the XIAO camera (PRESENCE, about 1 Hz).
+ * valid is false before the first report or when none came for
+ * LL_PRESENCE_STALE_US (camera off, busy or skipping while the head
+ * moves); the other fields then keep the last values.
+ */
+typedef struct {
+    bool valid;
+    bool present;       /* debounced on the XIAO */
+    uint8_t people;
+    uint8_t centre_x;   /* % of frame width, LL_PRESENCE_NO_BOX if none */
+    uint8_t height;     /* % of frame height, bigger = closer */
+    uint64_t at_us;     /* when the last report arrived */
+} link_presence_t;
+
 void link_init(void);
 void link_set_thumb_handler(link_thumb_fn handler);
 void link_poll(uint64_t now_us);
@@ -42,6 +57,7 @@ bool link_send_motion(bool start);
  */
 uint8_t link_request_capture(void);
 bool link_request_notify_absence(uint32_t episode_id);
+link_presence_t link_presence(uint64_t now_us);
 link_stats_t link_stats(void);
 void link_reset_stats(void);
 

@@ -322,6 +322,10 @@ int main(void)
     /* Photo preview frames are best effort and must fit one frame. */
     assert(!ll_type_needs_ack(LL_THUMB_DATA));
     assert(2U + (2U * LL_THUMB_PER_FRAME) <= LL_MAX_PAYLOAD);
+    /* Presence repeats every cycle, so it is best effort too. */
+    assert(strcmp(ll_type_name(LL_PRESENCE), "PRESENCE") == 0);
+    assert(!ll_type_needs_ack(LL_PRESENCE));
+    assert(LL_PRESENCE_LEN <= LL_MAX_PAYLOAD);
     puts("lockina_link tests passed.");
     return 0;
 }

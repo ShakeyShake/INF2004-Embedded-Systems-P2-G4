@@ -145,6 +145,7 @@ const char *ll_type_name(uint8_t type)
     case LL_EXPRESSION:     return "EXPRESSION";
     case LL_SKIPPED:        return "SKIPPED";
     case LL_NOTIFY_STATUS:  return "NOTIFY_STATUS";
+    case LL_PRESENCE:       return "PRESENCE";
     case LL_CAPTURE_REQ:    return "CAPTURE_REQ";
     case LL_CAPTURE_DONE:   return "CAPTURE_DONE";
     case LL_THUMB_DATA:     return "THUMB_DATA";

@@ -137,6 +137,19 @@ static void on_gave_up(void *ctx, uint8_t type, uint8_t req_id)
            req_id);
 }
 
+/* Forwards the latest person detection (best effort, about 1 Hz). */
+static void presence_poll(void)
+{
+    presence_t p;
+    if ((presence_q == NULL) || (xQueueReceive(presence_q, &p, 0) != pdTRUE)) {
+        return;
+    }
+    const uint8_t payload[LL_PRESENCE_LEN] = {
+        p.present ? 1U : 0U, p.people, p.centre_x, p.height
+    };
+    (void)ll_link_send(&link, LL_PRESENCE, 0U, payload, sizeof(payload));
+}
+
 /* Sends preview frames while the UART backlog is small. Never waits. */
 static void thumb_poll(uint64_t now)
 {
@@ -208,6 +221,7 @@ static void link_task(void *arg)
             send_done(done.req_id, done.status, done.jpeg_bytes);
         }
         if (ll_link_is_up(&link)) {
+            presence_poll();
             thumb_poll(now);
         }
         bool up = ll_link_is_up(&link);

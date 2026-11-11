@@ -401,6 +401,11 @@ static void handle_event(const event_t *event, uint64_t now)
             motion_sent = false;
         }
         break;
+    case EV_PRESENCE:
+        printf("EVENT PRESENCE %s people=%" PRId32 "\n",
+               (event->arg != 0U) ? "someone is in the room" : "room empty",
+               event->v1);
+        break;
     case EV_LINK_UP:
     case EV_LINK_DOWN:
     case EV_RADAR_FAULT:
@@ -420,8 +425,10 @@ static void update_screen(uint64_t now)
     radar_stats_t r = radar_stats();
     bool paused = now < tracking_paused_until;
 
-    set_line(1U, link_up() ? GFX_GREEN : GFX_RED, false, "link %s",
-             link_up() ? "UP" : "down");
+    link_presence_t who = link_presence(now);
+    set_line(1U, link_up() ? GFX_GREEN : GFX_RED, false, "link %s  %s",
+             link_up() ? "UP" : "down",
+             !who.valid ? "cam --" : (who.present ? "PERSON" : "nobody"));
     set_line(2U, r.online ? GFX_WHITE : GFX_RED, false,
              "radar %" PRIu32 " fps", r.fps);
     if (trk.have_target) {
@@ -442,13 +449,16 @@ static void log_summary(uint64_t now)
     char b[12];
     radar_stats_t r = radar_stats();
     health_stats_t h = health_stats();
+    link_presence_t who = link_presence(now);
 
-    printf("DEMO t=%" PRIu32 "s track=%s pan=%s target=%s x=%" PRId32
+    printf("DEMO t=%" PRIu32 "s person=%s people=%u track=%s pan=%s target=%s x=%" PRId32
            " y=%" PRId32 " fps=%" PRIu32 " samples=%" PRIu32 " blanked=%"
            PRIu32 " moves=%" PRIu32 " returns=%" PRIu32 " link=%s photos=%"
            PRIu32 "/%" PRIu32 " last=%s gestures_ignored=%" PRIu32
            " loop_max=%" PRIu32 "us\n",
            (uint32_t)(now / 1000000U),
+           !who.valid ? "unknown" : (who.present ? "yes" : "no"),
+           (unsigned int)who.people,
            !tracking_on ? "off"
                         : ((now < tracking_paused_until) ? "paused" : "on"),
            ddeg_str(a, sizeof(a), servo_angle(SERVO_PAN)),

@@ -122,6 +122,9 @@ void app_main(void)
     camera_ok = (err == ESP_OK);
     printf("Camera init: %s (0x%x)\n", camera_ok ? "OK" : "FAILED", err);
     camera_start();
+    if (camera_ok) {
+        vision_start();
+    }
 
     wifi_init();
     if (camera_ok) {

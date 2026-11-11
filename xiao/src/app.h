@@ -12,8 +12,14 @@
  *               CAPTURE_DONE through the link task.
  *               Then shrinks the photo to a 120x90 preview, which the
  *               link task streams to the Pico screen (THUMB_DATA).
+ *   vision_task lowest priority: about once a second, while the gimbal
+ *               is still, runs the person detector (esp-dl
+ *               pedestrian_detect) on a 320x240 frame, debounces it into
+ *               "someone is in the room" and hands it to the link task
+ *               (PRESENCE). Photos for the Pico always go first.
  *   web server  Belle's pages: / (live view), :81/stream, /capture, plus
- *               /last.jpg (the last photo the Pico asked for).
+ *               /last.jpg (the last photo the Pico asked for) and
+ *               /presence (JSON).
  * Integer only in team code (Tribunal AAI04).
  */
 
@@ -78,6 +84,38 @@ void camera_start(void);
 bool last_capture_get(const uint8_t **data, size_t *length,
                       uint32_t timeout_ms);
 void last_capture_put(void);
+/* True while a Pico photo request is queued or being taken. */
+bool capture_busy(void);
+
+/* The JPEG decoder in esp32-camera (jpg2rgb565) uses one static work
+ * buffer, so only one task may decode at a time. Returns false if the
+ * decoder stayed busy for timeout_ms or the JPEG is bad.
+ */
+bool jpeg_decode_rgb565(const uint8_t *jpeg, size_t length, uint16_t *out,
+                        int scale, uint32_t timeout_ms);
+
+#define PRESENCE_BOXES 4U
+
+/* Person detection result, debounced (vision_task.c). */
+typedef struct {
+    bool present;        /* someone is in the room */
+    uint8_t people;      /* people in the last frame */
+    uint8_t centre_x;    /* % of width, LL_PRESENCE_NO_BOX if nobody */
+    uint8_t height;      /* % of height of the biggest person */
+    uint8_t boxes;       /* entries used in box (live view overlay) */
+    uint8_t box[PRESENCE_BOXES][4];  /* x0, y0, x1, y1 in % of frame */
+    uint32_t frames;     /* detection cycles run */
+    uint32_t skipped;    /* cycles skipped: gimbal moving or camera busy */
+    uint32_t last_ms;    /* decode + inference time of the last cycle */
+    int64_t since_us;    /* when present last changed */
+} presence_t;
+
+/* vision_task -> link_task: the latest result only (length 1). */
+extern QueueHandle_t presence_q;
+
+void vision_start(void);
+/* Copy of the latest result, for the web page. */
+presence_t presence_get(void);
 
 void web_start(void);
 
