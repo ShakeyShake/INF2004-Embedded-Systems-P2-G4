@@ -1,0 +1,31 @@
+{
+  "folders": [
+    {
+      "name": "lockina-component-tests",
+      "path": "."
+    }
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Build gesture test",
+        "type": "process",
+        "command": "powershell",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/build.ps1", "-Test", "gesture"],
+        "options": { "cwd": "${workspaceFolder}" },
+        "group": { "kind": "build", "isDefault": true },
+        "problemMatcher": ["$gcc"]
+      },
+      {
+        "label": "Build mmWave test",
+        "type": "process",
+        "command": "powershell",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/build.ps1", "-Test", "mmwave"],
+        "options": { "cwd": "${workspaceFolder}" },
+        "group": "build",
+        "problemMatcher": ["$gcc"]
+      }
+    ]
+  }
+}

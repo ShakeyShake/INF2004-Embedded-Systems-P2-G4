@@ -1,0 +1,5 @@
+dependencies:
+  espressif/esp32-camera: "^2.0.0"
+  espressif/jsmn: "1.2.0"
+  # Person detector for vision_task (pulls in espressif/esp-dl).
+  espressif/pedestrian_detect: "~0.3.3"

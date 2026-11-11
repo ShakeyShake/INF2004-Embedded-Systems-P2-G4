@@ -1,0 +1,7 @@
+; Copy to local-packages.ini (gitignored) only if PlatformIO cannot
+; download ESP-IDF itself. Install the archive first with:
+;   pio pkg install -g -t file://<path>/esp-idf-v5.5.5.tar.xz
+; then point the build at the installed copy (use your own user folder):
+[env:seeed_xiao_esp32s3]
+platform_packages =
+    framework-espidf @ symlink://C:/Users/<you>/.platformio/packages/framework-espidf
