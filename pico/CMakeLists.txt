@@ -50,6 +50,7 @@ set(LOCKINA_SOURCES
     ${LOCKINA_ROOT}/components/reactions/src/reactions.c
     ${LOCKINA_ROOT}/components/motion/src/motion_player.c
     ${LOCKINA_ROOT}/components/motion/src/motion.c
+    ${LOCKINA_ROOT}/components/session/src/session.c
     ${LOCKINA_SHARED}/lockina_link/src/lockina_link.c
 )
 set(LOCKINA_INCLUDES
@@ -67,6 +68,7 @@ set(LOCKINA_INCLUDES
     ${LOCKINA_ROOT}/components/persist/include
     ${LOCKINA_ROOT}/components/reactions/include
     ${LOCKINA_ROOT}/components/motion/include
+    ${LOCKINA_ROOT}/components/session/include
     ${LOCKINA_SHARED}/lockina_link/include
 )
 
@@ -114,6 +116,22 @@ lockina_add_app(lockina_reactions_demo
 )
 # shi qi's radar tracker, shared with the base demo
 target_include_directories(lockina_reactions_demo PRIVATE ${LOCKINA_ROOT}/apps/base_demo)
+
+# The product: every part together under the session controller (Shi Qi).
+# lockina_main_fast is the same code with time x60 for testing.
+foreach(lockina_variant lockina_main lockina_main_fast)
+    lockina_add_app(${lockina_variant}
+        ${LOCKINA_ROOT}/apps/lockina/main.c
+        ${LOCKINA_ROOT}/apps/base_demo/tracker.c
+    )
+    # tracker (base demo), artwork (ui preview, reactions demo)
+    target_include_directories(${lockina_variant} PRIVATE
+        ${LOCKINA_ROOT}/apps/base_demo
+        ${LOCKINA_ROOT}/apps/ui_preview
+        ${LOCKINA_ROOT}/apps/reactions_demo
+    )
+endforeach()
+target_compile_definitions(lockina_main_fast PRIVATE LOCKINA_TIME_SCALE=60U)
 
 # guided tracking test for sensitivity tuning, logs for tools/track_tune.py (Olivia Lam)
 lockina_add_app(lockina_track_tune

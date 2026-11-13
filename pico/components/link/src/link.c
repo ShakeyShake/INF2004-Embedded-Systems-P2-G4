@@ -76,6 +76,9 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
         printf("TELEGRAM: episode %lu %s\n",
                (unsigned long)ll_get_u32(frame->payload),
                status_names[frame->payload[4]]);
+        (void)events_post_simple(EV_NOTIFY_STATUS, frame->payload[4],
+                                 (int32_t)ll_get_u32(frame->payload), 0,
+                                 ll.now_us);
         break;
     }
     case LL_PRESENCE: {

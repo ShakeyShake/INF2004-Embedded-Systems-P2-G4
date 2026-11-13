@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # pico build for macos / linux - same firmware as build.ps1
-#   scripts/build.sh [reactions|selftest|base|bringup|ui]
+#   scripts/build.sh [main|main-fast|reactions|selftest|base|bringup|ui]
 # needs PICO_SDK_PATH -> a pico-sdk 1.5.1 checkout (see docs/REACTIONS_DEMO.md)
 set -euo pipefail
 
 test_name="${1:-reactions}"
 case "$test_name" in
     reactions) target=lockina_reactions_demo ;;
+    main) target=lockina_main ;;
+    main-fast) target=lockina_main_fast ;;
     selftest)  target=lockina_selftest ;;
     base)      target=lockina_base_demo ;;
     bringup)   target=lockina_bringup ;;
     ui)        target=lockina_ui_preview ;;
-    *) echo "unknown target '$test_name' (reactions|selftest|base|bringup|ui)" >&2; exit 2 ;;
+    *) echo "unknown target '$test_name' (main|main-fast|reactions|selftest|base|bringup|ui)" >&2; exit 2 ;;
 esac
 
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk 1.5.1 folder}"
