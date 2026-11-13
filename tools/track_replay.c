@@ -90,6 +90,10 @@ int main(int argc, char **argv)
             cfg.deadband_min_ddeg = cfg_get(line, "deadband_min", 0);
             cfg.radar_sign = cfg_get(line, "sign", cfg.radar_sign);
             cfg.radar_offset_ddeg = cfg_get(line, "offset", 0);
+            /* recordings so far were made with the radar on the base */
+            cfg.radar_on_head = false;
+            cfg.motion_arm_us = 0U;
+            cfg.motion_min_reports = 0U;
             cfg.limit_ddeg = cfg_get(line, "limit", cfg.limit_ddeg);
             cfg.min_range_mm = cfg_get(line, "min_mm", cfg.min_range_mm);
             cfg.max_range_mm = cfg_get(line, "max_mm", cfg.max_range_mm);

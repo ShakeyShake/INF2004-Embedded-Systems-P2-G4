@@ -539,6 +539,7 @@ int main(void)
             tracker_note_motion(&trk, now);
         }
         ld2450_report_t report;
+        tracker_set_head(&trk, servo_angle(SERVO_PAN));
         while (radar_next_report(&report, NULL)) {
             tracker_feed(&trk, &report, moving, now);
         }

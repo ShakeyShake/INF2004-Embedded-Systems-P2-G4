@@ -15,6 +15,7 @@ static tracker_cfg_t make_cfg(void)
     cfg.speed_min_cm_s = 5;
     cfg.radar_sign = 1;
     cfg.radar_offset_ddeg = 0;
+    cfg.radar_on_head = false;
     cfg.limit_ddeg = 450;
     cfg.deadband_ddeg = 80;
     cfg.min_samples = 3U;
@@ -346,8 +347,98 @@ static void test_tuning(void)
     puts("tracker tuning ok");
 }
 
+/* Radar on the pan head: it measures from where the head points. A
+ * person 20 deg to one side must bring the head to 20 deg and keep it
+ * there, not halfway and not back to centre.
+ */
+static void test_radar_on_head(void)
+{
+    tracker_cfg_t cfg = make_cfg();
+    tracker_t tr;
+    int32_t target = 999;
+    int32_t head = 0;
+    uint64_t now = 1000000U;
+
+    cfg.radar_on_head = true;
+    cfg.period_us = 400U * 1000U;
+    cfg.confirm_windows = 1U;
+    cfg.limit_ddeg = 300;
+    tracker_init(&tr, &cfg, now);
+    /* Person 20 deg to the side of the base; head at 0 sees them at 20. */
+    tracker_set_head(&tr, head);
+    feed_n(&tr, 364, 1000, 5, &now);
+    assert(tracker_decide(&tr, head, &target, now) == TRACK_MOVE);
+    assert(target > 190 && target < 210);
+    head = target;
+    /* The head now faces them, so the radar sees them straight ahead. */
+    tracker_set_head(&tr, head);
+    feed_n(&tr, 0, 1000, 5, &now);
+    assert(tracker_decide(&tr, head, &target, now) == TRACK_HOLD);
+    /* They move back in front of the base: 20 deg the other way. */
+    feed_n(&tr, -364, 1000, 5, &now);
+    assert(tracker_decide(&tr, head, &target, now) == TRACK_MOVE);
+    assert(target > -10 && target < 10);
+    /* With the head at the limit, a target further out stays clamped. */
+    head = 300;
+    tracker_set_head(&tr, head);
+    feed_n(&tr, 364, 1000, 5, &now);
+    assert(tracker_decide(&tr, head, &target, now) == TRACK_HOLD);
+    puts("tracker radar-on-head ok");
+}
+
+/* Motion arming: a still target is ignored until something moves; the
+ * mover is followed after it stops; a head move forgets it again.
+ */
+static void test_motion_arming(void)
+{
+    tracker_cfg_t cfg = make_cfg();
+    tracker_t tr;
+    int32_t target = 999;
+    uint64_t now = 1000000U;
+    ld2450_report_t r;
+
+    cfg.motion_arm_us = 3000U * 1000U;
+    cfg.motion_min_reports = 2U;
+    cfg.gate_ddeg = 100;
+    cfg.period_us = 400U * 1000U;
+    cfg.settle_us = 500U * 1000U;
+    tracker_init(&tr, &cfg, now);
+    /* A still target 20 deg off, however long, moves nothing. */
+    feed_n(&tr, 364, 1000, 20, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    assert(tr.ignored_still == 20U && tr.samples == 0U);
+    /* One moving report alone is not enough. */
+    r = one_target(364, 1000, 30);
+    tracker_feed(&tr, &r, false, now += 100 * MS);
+    feed_n(&tr, 364, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    /* It moves in three reports, then sits still: now it is followed. */
+    for (int i = 0; i < 3; ++i) {
+        tracker_feed(&tr, &r, false, now += 100 * MS);
+    }
+    feed_n(&tr, 364, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_MOVE);
+    assert(target > 190 && target < 210);
+    /* The head turns: whatever shows up afterwards is ignored again. */
+    tracker_feed(&tr, &r, true, now += 100 * MS);
+    now += 600 * MS;
+    feed_n(&tr, -364, 1000, 10, &now);
+    assert(tracker_decide(&tr, 200, &target, now) == TRACK_HOLD);
+    /* Following stops motion_arm_us after the last movement. */
+    for (int i = 0; i < 3; ++i) {
+        tracker_feed(&tr, &r, false, now += 100 * MS);
+    }
+    now += 3100 * MS;
+    (void)tracker_decide(&tr, 200, &target, now);
+    feed_n(&tr, 364, 1000, 5, &now);
+    assert(tracker_decide(&tr, 0, &target, now) == TRACK_HOLD);
+    puts("tracker motion arming ok");
+}
+
 int main(void)
 {
+    test_motion_arming();
+    test_radar_on_head();
     test_bearing();
     test_pick();
     test_smoothing_and_deadband();

@@ -16,6 +16,9 @@ static inline tracker_cfg_t lockina_tracker_cfg(void)
     cfg.speed_min_cm_s = SPEED_MIN_CM_S;
     cfg.radar_sign = RADAR_TO_PAN_SIGN;
     cfg.radar_offset_ddeg = RADAR_TO_PAN_OFFSET_DDEG;
+    cfg.radar_on_head = (RADAR_ON_HEAD != 0);
+    cfg.motion_arm_us = TRACK_MOTION_ARM_MS * 1000U;
+    cfg.motion_min_reports = TRACK_MOTION_MIN_REPORTS;
     cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
     cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
     cfg.min_samples = TRACK_MIN_SAMPLES;

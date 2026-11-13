@@ -26,6 +26,22 @@ typedef struct {
     int32_t speed_min_cm_s;   /* faster than this counts as moving */
     int32_t radar_sign;       /* +1 or -1: radar x direction vs pan */
     int32_t radar_offset_ddeg;
+    /* true: the radar is mounted on the pan head and turns with it, so it
+     * measures angles from where the head points. The tracker then adds
+     * the head angle given to tracker_set_head(). false: the radar is
+     * fixed to the base (original behaviour).
+     */
+    bool radar_on_head;
+    /* > 0: follow only targets that were seen moving. A radar on the
+     * head turns every still object into a target after each head move
+     * (they stay reported, at speed 0, for 10 s or more), and a still
+     * person looks the same. So a target must move in motion_min_reports
+     * reports in a row to be followed; after it stops it is followed for
+     * motion_arm_us more, within gate_ddeg of where it was last seen.
+     * Anything else is ignored. 0 = follow still targets too (original).
+     */
+    uint32_t motion_arm_us;
+    uint32_t motion_min_reports;
     int32_t limit_ddeg;       /* pan clamp */
     int32_t deadband_ddeg;
     uint32_t min_samples;
@@ -75,6 +91,10 @@ typedef struct {
     bool returned;
     bool have_target;
     int32_t last_bearing_ddeg;  /* latest picked target, pan coordinates */
+    int32_t head_ddeg;          /* where the pan head points (radar_on_head) */
+    uint64_t armed_until_us;    /* motion_arm_us: following until then */
+    uint32_t moving_streak;     /* reports in a row with a moving target */
+    uint32_t ignored_still;     /* reports dropped: nothing had moved */
     int32_t last_x_mm;
     int32_t last_y_mm;
     uint64_t lock_until_us;     /* gate active until then */
@@ -116,6 +136,10 @@ void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
 tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
                                 int32_t *target_ddeg, uint64_t now_us);
 
+/* Where the pan servo points right now (servo_angle). Call on every loop
+ * before tracker_feed. Only used when cfg.radar_on_head is set.
+ */
+void tracker_set_head(tracker_t *tracker, int32_t head_ddeg);
 /* Call on every loop while the pan servo is moving: extends blanking to
  * settle_us after the last moving moment, even between radar reports.
  */
