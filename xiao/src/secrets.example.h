@@ -5,4 +5,9 @@
  */
 #define WIFI_SSID "your-2.4GHz-network"
 #define WIFI_PASS "your-password"
+/* Telegram absence alert (optional). Without these the alert reports
+ * FAILED. Never commit real values.
+ */
+#define TELEGRAM_BOT_TOKEN ""
+#define TELEGRAM_CHAT_ID ""
 #endif

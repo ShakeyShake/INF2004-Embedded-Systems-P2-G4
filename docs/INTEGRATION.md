@@ -8,6 +8,10 @@ Week 6 design review (pins Section 2, tasks Section 3, protocol Section
 
 Test results are in [TEST_RESULTS.md](TEST_RESULTS.md).
 
+**The product firmware, with every part together, is `lockina_main`: see
+[LOCKINA_MAIN.md](LOCKINA_MAIN.md).** The rest of this page covers the
+shared base, wiring, builds and the single-part test apps.
+
 ## What the demo does
 
 `lockina_base_demo` (Pico) with the XIAO firmware:
