@@ -31,6 +31,10 @@ $tests = @(
                    'pico/apps/base_demo/tracker.c');
        Include = @('pico/apps/base_demo',
                    'pico/components/mmwave/include') }
+    @{ Name = 'test_session';
+       Sources = @('pico/tests/test_session.c',
+                   'pico/components/session/src/session.c');
+       Include = 'pico/components/session/include' }
     @{ Name = 'test_olivia_modules';
        Sources = @('pico/tests/test_olivia_modules.c',
                    'pico/components/xp/src/xp.c',
