@@ -193,6 +193,20 @@
  * never more than 2 s; after leaving: 10-18 s (2026-11-18 logs).
  */
 #define PRESENCE_STALE_MS            2500U
+/* After a head move the anchor moves to the target nearest its old
+ * distance, within this. A head turn changes the person's angle in the
+ * radar's view, not their distance (radar_presence.h).
+ */
+#define PRESENCE_REACQUIRE_MM        150
+/* A dropped anchor's spot is remembered this long: a still target back
+ * there counts again without new movement (radar_presence.h).
+ */
+#define PRESENCE_REMEMBER_MS         20000U
+/* 1: lockina_main prints every radar report as an R line (about 11 a
+ * second) so a run can be replayed through the presence rule offline
+ * with tools/presence_replay.c. Used for the one-hour test.
+ */
+#define RADAR_RAW_LOG                0
 /* Gesture turns: this many left/right gestures the same way within
  * GESTURE_CONFIRM_MS before the head turns. 1 turned the head 12 times
  * in a minute on 2026-11-13.
@@ -218,7 +232,11 @@
  * the desk read as a target 35-45 cm away with no usable angle.
  */
 #define MIN_RANGE_MM             500
-#define MAX_RANGE_MM             2500
+/* 1200 since 2026-11-18 (was 2500): a person moving 1.8 m away pulled
+ * the head 41 deg off a seated user (test3_hour2.log 15:16:49). The
+ * seated user reads 0.5-0.7 m with the radar upright.
+ */
+#define MAX_RANGE_MM             1200
 /* The radar reports speed in steps; +/-8 cm/s shows up on still targets. */
 #define SPEED_MIN_CM_S           10
 /* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /

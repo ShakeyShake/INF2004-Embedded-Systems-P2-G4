@@ -16,6 +16,21 @@
  *    dropped, and only new movement can make them present again.
  *  - Safety cap: present for at most still_max_us after the last
  *    movement, whatever still target is there (0 = no cap).
+ *  - Head moves: the radar turns with the head, so after a turn the
+ *    person's position in the radar's view moves sideways (about 40 cm
+ *    for 40 deg at 60 cm) but their distance does not. After a pause
+ *    the anchor moves to the target nearest its old distance, within
+ *    reacquire_mm (0 = off). 2026-11-18 test3_hour2.log: a 41 deg turn
+ *    left the seated person outside the anchor and started an absence.
+ *  - The anchor follows a still target by at most 15 mm per report
+ *    (about 16 cm/s), so leaning is followed but a target sliding away (the
+ *    LD2450 losing the person and drifting to a reflection 1.8 m away,
+ *    test3_hour2.log 15:16:44-47) leaves it behind.
+ *  - When the anchor is dropped its spot is remembered for remember_us:
+ *    a still target back at that spot re-anchors without new movement,
+ *    so a still person the radar lost for a few seconds is found again
+ *    (0 = off). A leave was confirmed with the seat empty (no target
+ *    there), so this does not delay AWAY.
  *  - Frozen readings: after losing a target the LD2450 keeps reporting
  *    its last position, unchanged to the millimetre. A still target that
  *    repeats exactly for stale_us is that memory, not a person, and
@@ -42,6 +57,8 @@ typedef struct {
     uint64_t seen_hold_us;
     uint64_t still_max_us;
     uint64_t stale_us;
+    int32_t reacquire_mm;
+    uint64_t remember_us;
 } radar_presence_cfg_t;
 
 typedef struct {
@@ -54,6 +71,9 @@ typedef struct {
     int32_t last_still_x_mm;   /* frozen-reading check */
     int32_t last_still_y_mm;
     uint64_t frozen_since_us;  /* 0 = not repeating */
+    bool reacquire;            /* head moved: find the anchor by distance */
+    uint64_t lost_us;          /* anchor dropped then; 0 = not remembered */
+    uint32_t reacquired;       /* times that worked, for the SUMMARY line */
     /* Per-report diagnostics, for the RADAR log line. */
     uint32_t in_zone;      /* targets in the zone */
     uint32_t moving;       /* ...of which moving */

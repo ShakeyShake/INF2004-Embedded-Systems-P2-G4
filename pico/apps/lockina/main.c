@@ -337,6 +337,8 @@ static radar_presence_cfg_t presence_config(void)
     cfg.seen_hold_us = PRESENCE_RADAR_HOLD_MS * 1000ULL;
     cfg.still_max_us = PRESENCE_STILL_MAX_MS * 1000ULL;
     cfg.stale_us = PRESENCE_STALE_MS * 1000ULL;
+    cfg.reacquire_mm = PRESENCE_REACQUIRE_MM;
+    cfg.remember_us = PRESENCE_REMEMBER_MS * 1000ULL;
     return cfg;
 }
 
@@ -682,6 +684,19 @@ int main(void)
             if (radar_quiet) {
                 presence_feed(&report, now_us);
             }
+#if RADAR_RAW_LOG
+            /* Every report, for replaying presence offline:
+             * R ms quiet x y v p x y v p x y v p (p = present)
+             */
+            printf("R %" PRIu32 " %d", (uint32_t)(now_us / 1000U),
+                   radar_quiet ? 1 : 0);
+            for (unsigned int i = 0U; i < LD2450_TARGET_COUNT; ++i) {
+                const ld2450_target_t *t = &report.targets[i];
+                printf(" %d %d %d %d", t->x_mm, t->y_mm, t->speed_cm_s,
+                       t->present ? 1 : 0);
+            }
+            putchar('\n');
+#endif
         }
 
         /* The XIAO skips camera frames while the head moves. */

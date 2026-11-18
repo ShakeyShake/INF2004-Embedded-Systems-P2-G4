@@ -19,6 +19,8 @@ static radar_presence_cfg_t make_cfg(void)
     cfg.seen_hold_us = 3ULL * S;
     cfg.still_max_us = 300ULL * S;
     cfg.stale_us = 2500ULL * MS;
+    cfg.reacquire_mm = 150;
+    cfg.remember_us = 20ULL * S;
     return cfg;
 }
 
@@ -110,7 +112,10 @@ static void test_leaving(void)
     assert(radar_presence_present(&p, now));
     hold(&p, none(), &now, 2U);
     assert(!radar_presence_present(&p, now));
-    /* a still ghost turning up afterwards does not bring them back */
+    /* a still ghost turning up after the spot is forgotten (20 s) does
+     * not bring them back
+     */
+    hold(&p, none(), &now, 20U);
     hold(&p, one(-330, 420, 0), &now, 30U);
     assert(!radar_presence_present(&p, now));
 }
@@ -228,6 +233,166 @@ static void test_jitter_is_not_frozen(void)
     assert(p.frozen == 0U);
 }
 
+static ld2450_report_t two(int16_t x1, int16_t y1, int16_t v1,
+                           int16_t x2, int16_t y2, int16_t v2)
+{
+    ld2450_report_t r = one(x1, y1, v1);
+    r.targets[1].x_mm = x2;
+    r.targets[1].y_mm = y2;
+    r.targets[1].speed_cm_s = v2;
+    r.targets[1].present = true;
+    return r;
+}
+
+/* 2026-11-18 test3_hour.log: seated at about -100/600, someone moved at
+ * 1.3/1.4 m and then an arm at -187/345; the anchor went with them and
+ * the seated person (34 cm from it) was dropped: false AWAY.
+ */
+static void test_mover_elsewhere_keeps_seated_anchor(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(-100, 600, 32), &now, 1U);
+    hold(&p, one(-100, 600, 0), &now, 30U);
+    /* passer-by 2 m away while the person sits still */
+    hold(&p, two(-100, 600, 0, 1300, 1400, 48), &now, 2U);
+    /* arm moving 30 cm from the body */
+    hold(&p, two(-100, 600, 0, -187, 345, 32), &now, 2U);
+    hold(&p, one(-120, 660, 0), &now, 20U);
+    assert(radar_presence_present(&p, now));
+    assert(p.anchor_y_mm > 500);   /* still on the seated person */
+}
+
+/* The person gets up and moves away: the anchor goes with the mover. */
+static void test_mover_takes_anchor_when_spot_empty(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(-100, 600, 32), &now, 1U);
+    hold(&p, one(-100, 600, 0), &now, 5U);
+    hold(&p, one(500, 700, 40), &now, 1U);   /* only the mover now */
+    assert(p.anchor_x_mm >= 500);
+    hold(&p, one(500, 700, 0), &now, 5U);
+    assert(radar_presence_present(&p, now));
+}
+
+/* 2026-11-18 test3_hour2.log: the head turned 41 deg; the seated person
+ * at 60 cm moved about 40 cm sideways in the radar's view, outside the
+ * anchor, and was dropped.
+ */
+static void test_reacquire_after_head_turn(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(-100, 600, 32), &now, 1U);
+    hold(&p, one(-100, 600, 0), &now, 10U);
+    now += 2ULL * S;                       /* head turning, blanked */
+    radar_presence_pause(&p, 2ULL * S);
+    /* same person, same 608 mm range, about 40 deg further over */
+    hold(&p, one(-470, 385, 0), &now, 10U);
+    assert(radar_presence_present(&p, now));
+    assert(p.reacquired == 1U);
+    /* without a head move a jump like that is not followed */
+    hold(&p, one(-100, 600, 0), &now, 4U);
+    assert(!radar_presence_present(&p, now));
+}
+
+/* After a head move a target at a different distance is not taken. */
+static void test_reacquire_needs_same_distance(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(-100, 600, 32), &now, 1U);
+    hold(&p, one(-100, 600, 0), &now, 5U);
+    radar_presence_pause(&p, 1ULL * S);
+    hold(&p, one(300, 1100, 0), &now, 4U);   /* the 1 m ghost */
+    assert(!radar_presence_present(&p, now));
+}
+
+/* The LD2450 lost the seated person and its target slid 80 cm away in
+ * 2 s at speed 0 (test3_hour2.log 15:16:44-47): the anchor must stay.
+ */
+static void test_sliding_ghost_leaves_anchor(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(0, 700, 32), &now, 1U);
+    hold(&p, one(0, 700, 0), &now, 5U);
+    for (int i = 0; i < 22; ++i) {          /* 2 s, 40 mm per report */
+        now += FRAME_US;
+        ld2450_report_t r = one((int16_t)(40 * i), (int16_t)(700 + 25 * i), 0);
+        radar_presence_feed(&p, &r, now);
+    }
+    assert(p.anchor_y_mm < 900);            /* left behind */
+}
+
+/* The radar loses a still person for 5 s, then reports them at the same
+ * spot: present again without them having to move.
+ */
+static void test_remembered_spot(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(0, 700, 32), &now, 1U);
+    hold(&p, one(0, 700, 0), &now, 10U);
+    hold(&p, none(), &now, 5U);
+    assert(!radar_presence_present(&p, now));
+    hold(&p, one(20, 690, 0), &now, 2U);
+    assert(radar_presence_present(&p, now));
+    /* a still target somewhere else does not count */
+    hold(&p, none(), &now, 5U);
+    hold(&p, one(500, 1100, 0), &now, 3U);
+    assert(!radar_presence_present(&p, now));
+}
+
+/* test3_hour3.log 15:33:54: for one report the seated person was not
+ * at the anchor and something moved 1.1 m away; it took the anchor.
+ */
+static void test_one_missed_report_keeps_anchor(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(0, 620, 32), &now, 1U);
+    hold(&p, one(0, 620, 0), &now, 10U);
+    now += FRAME_US;
+    ld2450_report_t r = one(570, 987, 48);   /* only the far mover */
+    radar_presence_feed(&p, &r, now);
+    hold(&p, one(5, 630, 0), &now, 10U);
+    assert(radar_presence_present(&p, now));
+    assert(p.anchor_x_mm < 200);
+}
+
+/* Leaving: the spot stays empty and the person (moving) takes it after
+ * a second, then walks out: gone.
+ */
+static void test_leave_mover_takes_anchor_after_a_second(void)
+{
+    radar_presence_cfg_t cfg = make_cfg();
+    radar_presence_t p;
+    radar_presence_init(&p, &cfg);
+    uint64_t now = 10ULL * S;
+    hold(&p, one(0, 620, 32), &now, 1U);
+    hold(&p, one(0, 620, 0), &now, 10U);
+    hold(&p, one(500, 900, 48), &now, 2U);
+    assert(p.anchor_x_mm >= 400);
+    hold(&p, none(), &now, 4U);
+    assert(!radar_presence_present(&p, now));
+}
+
 int main(void)
 {
     test_nothing_until_movement();
@@ -240,6 +405,14 @@ int main(void)
     test_drift_and_jump();
     test_frozen_reading_drops();
     test_jitter_is_not_frozen();
+    test_mover_elsewhere_keeps_seated_anchor();
+    test_mover_takes_anchor_when_spot_empty();
+    test_reacquire_after_head_turn();
+    test_reacquire_needs_same_distance();
+    test_sliding_ghost_leaves_anchor();
+    test_remembered_spot();
+    test_one_missed_report_keeps_anchor();
+    test_leave_mover_takes_anchor_after_a_second();
     puts("test_radar_presence: all passed");
     return 0;
 }
