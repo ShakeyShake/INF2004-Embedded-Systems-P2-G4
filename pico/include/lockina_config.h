@@ -170,26 +170,42 @@
  * speed in 8 cm/s steps.
  */
 #define PRESENCE_SPEED_MIN_CM_S      16
-/* 1: the radar says "present" only while a target has moved (any
- * non-zero speed) within PRESENCE_MOTION_HOLD_MS. On since the first
- * lockina_main run (2026-11-13): with the head-mounted radar a still
- * target stayed reported for 40 s and more in an empty room, so the
- * session never reached AWAY. Cost: with the radar alone, leaving is
- * confirmed about PRESENCE_MOTION_HOLD_MS + 10 s after the last
- * movement, not 10 s.
- * TODO(confirm): no false AWAY while sitting still for an hour (NFR20).
+/* Still rule (radar_presence.h, since 2026-11-18): after a target in
+ * the zone moves, a still target within PRESENCE_STILL_RADIUS_MM of
+ * where it moved keeps the person present; nothing there for
+ * PRESENCE_RADAR_HOLD_MS and they have left. Replaces "movement in the
+ * last 30 s", which dropped a seated person 15 times in 30 min
+ * (base_nocap.log: speed read 0 or 8 cm/s, longest still stretch
+ * 211 s). On leaving, the zone was empty within 2 s and AWAY came 13 s
+ * later (away_cover.log).
+ * Radius: seated jitter was about +/-60 mm per second; the head-move
+ * ghost sits about 1 m out, 500+ mm from a seated person.
+ * TODO(confirm): one hour seated with the camera covered (NFR20), and an
+ * empty room after head moves.
  */
-#define PRESENCE_RADAR_NEEDS_MOTION  1
-/* 30 s: in a 77 s seated run (2026-11-13, main_3.log) the longest gap
- * between movements the radar counted was 27 s.
+#define PRESENCE_STILL_RADIUS_MM     300
+/* Safety cap: the radar alone says "present" for at most this long
+ * after the last movement. 0 = no cap.
  */
-#define PRESENCE_MOTION_HOLD_MS      30000U
+#define PRESENCE_STILL_MAX_MS        300000U
+/* A still target repeating exactly the same position this long is the
+ * LD2450 holding a lost target, not a person (radar_presence.h). Seated:
+ * never more than 2 s; after leaving: 10-18 s (2026-11-18 logs).
+ */
+#define PRESENCE_STALE_MS            2500U
 /* Gesture turns: this many left/right gestures the same way within
  * GESTURE_CONFIRM_MS before the head turns. 1 turned the head 12 times
  * in a minute on 2026-11-13.
  */
 #define GESTURE_CONFIRM_COUNT        2U
-#define GESTURE_CONFIRM_MS           3000U
+#define GESTURE_CONFIRM_MS           3000U  /* between one gesture and the next */
+/* Same-way gestures closer than this are one hand movement reported
+ * twice and count once. 0 = off. Set it from the gap_ms values in the
+ * GESTURE lines: duplicates show as a cluster well below a deliberate
+ * second swipe.
+ * TODO(confirm): not measured yet.
+ */
+#define GESTURE_MIN_GAP_MS           0U
 /* The absence alert is re-sent this often until the XIAO reports SENT. */
 #define NOTIFY_RETRY_MS              30000U
 /* A level-up or 30-minute picture stays on screen this long. */
@@ -208,7 +224,10 @@
 /* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /
  * 600 ms felt like slow steps). P1 checks that 250 ms blanking is enough.
  */
-#define TRACK_PERIOD_MS          700U
+/* 400 since 2026-11-18 (was 700): more responsive after the radar was
+ * remounted upright; 2 windows = about 0.8 s after the person stops.
+ */
+#define TRACK_PERIOD_MS          400U
 #define TRACK_MIN_SAMPLES        4U
 /* A new direction must show in this many decisions in a row (about 1 s)
  * so a brief lean the other way is ignored.
@@ -221,7 +240,11 @@
 /* Radar ignored this long after the head stops. 250 was enough with the
  * radar on the base; on the head its readings take longer to calm down.
  */
-#define SETTLE_MS                1000U
+/* 700 since 2026-11-18 (was 1000): big moves took 2-3 steps with 1 s
+ * of blanking each. If the head now steps on to a limit after a move,
+ * put it back to 1000.
+ */
+#define SETTLE_MS                700U
 /* Radar on the head: follow only targets seen moving (tracker.h). On
  * 2026-11-13 every head move left a still target on screen about 1 m
  * away at the same angle from the radar, with nobody in the room.
@@ -237,12 +260,19 @@
 #define TRACK_MAX_SPREAD_DDEG    0     /* off - desk range is always wide */
 #define TRACK_GATE_DDEG          100   /* stick within 10 deg of last target */
 #define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
-#define TRACK_FOLLOW_UP_DDEG     30    /* 3 s after a move: fix > 3 deg */
+/* 0 (off) since 2026-11-18, was 30: with the radar upright a seated
+ * person's reading wobbles about +/-4 deg, so a 3 deg follow-up chased
+ * it in steps to the pan limit (track_fast.log, 13:20:59-13:21:11).
+ */
+#define TRACK_FOLLOW_UP_DDEG     0
 #define TRACK_FOLLOW_UP_MS       3000U
 /* deadband as sideways distance: 15 deg at 50 cm, 7 deg at 1 m, 5 deg floor.
  * fixed 15 deg felt dead when sitting further back (live1, 4-log sweep)
  */
-#define TRACK_DEADBAND_MM        130
+/* 90 since 2026-11-18 (was 130, tuned with the radar on its side, when
+ * height changes read as sideways wander): about 7 deg at a 70 cm seat.
+ */
+#define TRACK_DEADBAND_MM        90
 #define TRACK_DEADBAND_MIN_DDEG  50    /* floor for it when far away */
 #define RETURN_CENTRE_MS         10000U
 /* Off with motion arming: a student sitting still is not "gone". */
@@ -254,8 +284,14 @@
 /* 1: the radar sits on the pan head above the screen and turns with it
  * (since about 2026-11-11), so its angles are measured from where the
  * head points. 0: radar fixed to the base (the 2026-10-28 mounting).
- * TODO(confirm): RADAR_TO_PAN_SIGN has not been re-checked since the
- * radar moved; with the wrong sign the head runs away to a limit.
+ * 2026-11-18: the radar was mounted on its side (long edge horizontal),
+ * so its "x" measured up/down, not left/right: tracking ran to a limit
+ * with either sign, and a person squatting moved x by 60 cm while one
+ * walking sideways did not (radar_height.log). Remounted upright as in
+ * the LD2450 datasheet (Figure 6, long edge vertical). Checked with
+ * lockina_head_scan (remount_check.log): slope -0.88, so sign +1; a walk
+ * at 1.4 m read left +38 cm, right -67 cm (positive x = user's left).
+ * Earlier presence/tracking numbers were measured with the old mounting.
  */
 #define RADAR_ON_HEAD            1
 #define RADAR_TO_PAN_SIGN        1
