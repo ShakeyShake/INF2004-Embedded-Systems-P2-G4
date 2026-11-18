@@ -97,6 +97,31 @@ LOCKINA t=120 state=studying xp=12 level=1 eligible_s=118 radar=yes cam=no peopl
 Also `STATE`, `SAVE`, `TRACK`, `GESTURE`, `CAMERA`, `TELEGRAM` and `EVENT`
 lines as they happen.
 
+Once a minute, running totals since boot. The last `SUMMARY` line of a run
+is its result for the radar and gesture checks below:
+
+```
+SUMMARY t=1800 radar_faults=0 faults_after_move=0 fault_s=0 fault_ms_max=0 radar_drops=0 motion_gap_max_s=21 gestures=14 gesture_turns=1 head_busy=2 duplicates=0 runs_expired=9 false_pending=0
+```
+
+- `radar_faults` / `faults_after_move`: drop-outs, and how many began
+  within 2 s of a head move. `fault_s` / `fault_ms_max`: total and longest
+  silent time.
+- `radar_drops`: times the radar alone went from present to absent while
+  studying. Each one is a false AWAY if the camera is also unsure.
+  `motion_gap_max_s`: longest time while seated with no movement the
+  radar counted, so how long the still rule had to carry someone (it
+  gives up at `PRESENCE_STILL_MAX_MS`, 5 min).
+- `gestures` (left/right only), `gesture_turns`, and why the rest did not
+  turn: `head_busy` (seen while the head moved or settled; this also clears
+  the run), `duplicates` (closer than `GESTURE_MIN_GAP_MS`),
+  `runs_expired` (no matching second gesture in time).
+
+Each left/right gesture also prints a line, e.g.
+`GESTURE DOWN user=LEFT_TO_RIGHT counted run=1/2 gap_ms=5400`. A run that
+turns the head ends in `TURNED` (or `blocked` if the head was not allowed
+to move).
+
 ## Tests
 
 Use `lockina_main_fast` unless a test says otherwise. Record results from
@@ -146,10 +171,10 @@ nobody seen, sensor faults and the button end.
 | Item | Why open | How to close it |
 | --- | --- | --- |
 | The whole firmware (M1-M18) | Built and unit-tested only | Run the table above |
-| Radar presence rule | The radar kept reporting still targets in an empty room, so it now needs movement in the desk zone within 30 s (`PRESENCE_RADAR_NEEDS_MOTION 1`). Tuned from one 2-minute run. Not shown: AWAY with the radar healthy and the camera covered; an hour seated without a false AWAY (NFR20) | M6 with the camera covered (expect AWAY within 40 s). One hour seated with `lockina_main`; count `STATE away` lines. Use the `RADAR` log lines to adjust `PRESENCE_MOTION_HOLD_MS` and `PRESENCE_SPEED_MIN_CM_S` |
+| Radar presence rule | Movement in the last 30 s dropped a seated person 15 times in 30 min (2026-11-18, base_nocap.log; still stretches up to 211 s). Now (`radar_presence.c`, host-tested): after movement, a still target within 30 cm of where it moved keeps the person present; the spot empty for 3 s means they left. Leaving with the camera covered under the old rule: AWAY 13 s later, zone empty within 2 s (away_cover.log). Not shown with the new rule: an hour seated (NFR20), leaving, an empty room after head moves | One hour seated with the camera covered: last `SUMMARY` shows `radar_drops=0`. Then leave: `STATE away` within about 15 s. `RADAR` lines show `anchor=1` while seated |
 | Camera person detection at desk distance | On 2026-11-13 it flipped between person and nobody every few seconds with someone seated in front | Log `CAMERA` lines for 10 min seated. Belle: detection threshold, or face detection instead of body detection |
-| Radar drop-outs after head moves | `EVENT RADAR_FAULT` followed head moves 9 times in 30 min, and the radar was in fault for 29 of 120 s in main_3.log (it shares the 4.6 V servo rail) | About 470 uF across the radar's 5V and GND, then count `RADAR_FAULT` lines over 30 min |
-| Gesture false turns | 69 gesture turns in 30 min on 2026-11-13 | Olivia Ee: tune; or raise the bar in `handle_gesture` (two gestures the same way) |
+| Radar drop-outs after head moves | `EVENT RADAR_FAULT` followed head moves 9 times in 30 min, and the radar was in fault for 29 of 120 s in main_3.log (it shares the 4.6 V servo rail) | About 470 uF across the radar's 5V and GND, then 30 min of `lockina_main` with normal head moves: compare `radar_faults`, `faults_after_move` and `fault_s` in the last `SUMMARY` line with the run before the capacitor |
+| Gesture false turns | 69 gesture turns in 30 min on 2026-11-13 | Two gestures the same way within 3 s now turn the head (`GESTURE_CONFIRM_*`, host-tested in `test_gesture_confirm`). Gestures while the head moves or settles no longer count toward a turn. Check: 30 min of normal study without deliberate gestures, last `SUMMARY` `gesture_turns` near 0; then 10 deliberate double swipes each way, 10 turns. Use `gap_ms` in the `GESTURE` lines to set `GESTURE_MIN_GAP_MS` if one swipe is reported twice |
 | Tracking with the radar on the head | Works in steps after a person moves; not smooth following | Olivia Lam: `TRACK_MOTION_ARM_MS`, `SETTLE_MS`, `MIN_RANGE_MM`; the replay tool's recordings were made with the radar on the base |
 | XIAO firmware from this tree | Not rebuilt here; the board runs the build Belle flashed | Build `xiao/` and re-run M3, M7 |
 | Face recognition, enrolment (FR11, FR13) and on-device expression (FR24) | Not implemented: the camera detects a person, not who | Greeting is generic; Plan B gestures stand in for expressions |
