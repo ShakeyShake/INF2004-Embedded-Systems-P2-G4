@@ -78,6 +78,10 @@
 #define RGB_LED_PIN              18U
 #define RGB_LED_COUNT            2U
 #define RGB_LED_BRIGHTNESS       32U   /* 0..255 scale on every colour */
+/* piezo is loudest at 50% duty, so volume = duty. 100 = full (old behaviour), 0 = silent.
+ * not linear - below ~5 it barely makes a sound. board mute switch still wins
+ */
+#define BUZZER_VOLUME_PCT        20U
 
 /* ---- Servos (SG90 pan-tilt gimbal) ---------------------------------- */
 /* S7 on 2026-10-28: GP12 and GP13 have nothing connected; GP14 drives
@@ -107,17 +111,31 @@
 #define SERVO_TILT_CENTRE_US     1500
 #define SERVO_TILT_US_PER_DEG    11
 #define SERVO_TILT_SIGN          -1    /* positive went down in S7 */
-/* Hard pan limit, enforced in the servo driver. NFR16 allows +/-45 deg;
- * the user asked for a tighter limit on 2026-10-28.
+/* Hard pan limit, enforced in the servo driver: the NFR16 value. It was
+ * +/-30 deg from 2026-10-28 to 2026-11-13; the user sat 50-60 deg off
+ * centre and the head stopped short, so it was widened.
  */
-#define SERVO_PAN_LIMIT_DDEG     300   /* +/-30 deg from centre */
+#define SERVO_PAN_LIMIT_DDEG     450   /* +/-45 deg from centre */
 /* TODO(confirm): tilt range on the gimbal, kept small until checked. */
 #define SERVO_TILT_LIMIT_DDEG    200
 #define SERVO_TILT_HOLD_DDEG     0     /* fixed tilt in the demo */
-#define SERVO_MAX_DEG_PER_S      90    /* was 60; raised for live tracking */
+#define SERVO_MAX_DEG_PER_S      45    /* was 90: fast moves reset the radar (RADAR_FAULT after moves, 2026-11-13) */
 #define SERVO_STEP_MS            20U
 #define SERVO_PULSE_MIN_US       500   /* absolute SG90 limits */
 #define SERVO_PULSE_MAX_US       2500
+
+/* ---- XP and level (Olivia Lam) -------------------------------------- */
+#define XP_US_PER_POINT          60000000ULL /* 1 xp per confirmed minute, FR6 */
+#define XP_PER_LEVEL             60U
+#define XP_CUE_EVERY_XP          30U   /* FR19 cue every 30 min of eligible time */
+/* 6 digits is all the xp box on screen fits - about 1.9 years of study */
+#define XP_MAX                   999999U
+
+/* ---- Flash persistence (Olivia Lam) --------------------------------- */
+/* 16 x 4 KB log just below the last sector. last sector stays P7's scratch area */
+#define PERSIST_SECTORS          16U
+#define PERSIST_ERASE_AHEAD      4U    /* sectors pre-erased at BOOT / IDLE_END = 64 saves */
+#define PERSIST_SAVE_EVERY_XP    10U   /* periodic save every 10 min of study */
 
 /* ---- Logic-analyser markers ---------------------------------------- */
 #define MARKER_A_PIN             1U
@@ -129,37 +147,126 @@
 #define HEALTH_CHECKIN_US        1000000U
 #define LOOP_BUDGET_US           5000U /* main loop never blocks longer */
 
+/* ---- Session controller (apps/lockina, components/session) ---------- */
+#define SESSION_ABSENCE_CONFIRM_MS   10000U    /* NFR3 */
+#define SESSION_AWAY_END_MS          1800000U  /* FR22: 30 min */
+#define SESSION_RETURNED_END_MS      300000U   /* FR16: 5 min */
+#define SESSION_SUSPENDED_END_MS     1800000U  /* FR23: 30 min */
+/* The radar counts as "sees someone" for this long after its last
+ * in-range target, so one empty frame is not an absence.
+ */
+#define PRESENCE_RADAR_HOLD_MS       3000U
+/* Presence range: closer than the tracking minimum on purpose. Hands at
+ * the desk (35-45 cm) have no usable angle but do show someone is there.
+ */
+#define PRESENCE_MIN_RANGE_MM        150
+/* The desk zone: someone standing across the room is not "at the desk".
+ * Was 2500 until 2026-11-13, when a person 1.1 m off to the side kept
+ * the session in STUDYING.
+ */
+#define PRESENCE_MAX_RANGE_MM        1500
+#define PRESENCE_SIDE_MARGIN_MM      200   /* |x| may exceed y by this */
+/* Slowest target that counts as moving for presence. The radar reports
+ * speed in 8 cm/s steps.
+ */
+#define PRESENCE_SPEED_MIN_CM_S      16
+/* 1: the radar says "present" only while a target has moved (any
+ * non-zero speed) within PRESENCE_MOTION_HOLD_MS. On since the first
+ * lockina_main run (2026-11-13): with the head-mounted radar a still
+ * target stayed reported for 40 s and more in an empty room, so the
+ * session never reached AWAY. Cost: with the radar alone, leaving is
+ * confirmed about PRESENCE_MOTION_HOLD_MS + 10 s after the last
+ * movement, not 10 s.
+ * TODO(confirm): no false AWAY while sitting still for an hour (NFR20).
+ */
+#define PRESENCE_RADAR_NEEDS_MOTION  1
+/* 30 s: in a 77 s seated run (2026-11-13, main_3.log) the longest gap
+ * between movements the radar counted was 27 s.
+ */
+#define PRESENCE_MOTION_HOLD_MS      30000U
+/* Gesture turns: this many left/right gestures the same way within
+ * GESTURE_CONFIRM_MS before the head turns. 1 turned the head 12 times
+ * in a minute on 2026-11-13.
+ */
+#define GESTURE_CONFIRM_COUNT        2U
+#define GESTURE_CONFIRM_MS           3000U
+/* The absence alert is re-sent this often until the XIAO reports SENT. */
+#define NOTIFY_RETRY_MS              30000U
+/* A level-up or 30-minute picture stays on screen this long. */
+#define UI_BANNER_MS                 4000U
+/* Face shown after a touch or gesture reaction, then back to neutral. */
+#define UI_EXPRESSION_MS             5000U
+
 /* ---- Base demo: tracking -------------------------------------------- */
-#define MIN_RANGE_MM             300   /* ignore the gimbal head itself */
+/* 500 since 2026-11-13: with the radar on the head, hands and arms at
+ * the desk read as a target 35-45 cm away with no usable angle.
+ */
+#define MIN_RANGE_MM             500
 #define MAX_RANGE_MM             2500
-#define SPEED_MIN_CM_S           5
+/* The radar reports speed in steps; +/-8 cm/s shows up on still targets. */
+#define SPEED_MIN_CM_S           10
 /* Tuned for live tracking on 2026-10-28 (first run: 2000 ms / 8 deg /
  * 600 ms felt like slow steps). P1 checks that 250 ms blanking is enough.
  */
-#define TRACK_PERIOD_MS          500U
+#define TRACK_PERIOD_MS          700U
 #define TRACK_MIN_SAMPLES        4U
 /* A new direction must show in this many decisions in a row (about 1 s)
  * so a brief lean the other way is ignored.
  */
-#define TRACK_CONFIRM_WINDOWS    2U
+#define TRACK_CONFIRM_WINDOWS    2U    /* was 3; motion arming filters now */
 /* A seated person reads about +/-5 deg of noise, so only follow larger
  * movements.
  */
-#define TRACK_DEADBAND_DDEG      100   /* 10 deg */
-#define SETTLE_MS                250U  /* self-motion blanking after a move */
+#define TRACK_DEADBAND_DDEG      150   /* 15 deg - seated point wanders ~40 deg */
+/* Radar ignored this long after the head stops. 250 was enough with the
+ * radar on the base; on the head its readings take longer to calm down.
+ */
+#define SETTLE_MS                1000U
+/* Radar on the head: follow only targets seen moving (tracker.h). On
+ * 2026-11-13 every head move left a still target on screen about 1 m
+ * away at the same angle from the radar, with nobody in the room.
+ * 0 = follow still targets too.
+ */
+#define TRACK_MOTION_ARM_MS      4000U
+#define TRACK_MOTION_MIN_REPORTS 2U
+/* sensitivity tuning (Olivia Lam) - from the record1 sweep (2026-11-11, cost 185 -> 31).
+ * one recording only - re-sweep with more logs before trusting these.
+ * tools: lockina_track_tune + tools/track_tune.py. 0 disables each one
+ */
+#define TRACK_FAST_OFFSET_DDEG   0     /* off - moved on arm swings */
+#define TRACK_MAX_SPREAD_DDEG    0     /* off - desk range is always wide */
+#define TRACK_GATE_DDEG          100   /* stick within 10 deg of last target */
+#define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
+#define TRACK_FOLLOW_UP_DDEG     30    /* 3 s after a move: fix > 3 deg */
+#define TRACK_FOLLOW_UP_MS       3000U
+/* deadband as sideways distance: 15 deg at 50 cm, 7 deg at 1 m, 5 deg floor.
+ * fixed 15 deg felt dead when sitting further back (live1, 4-log sweep)
+ */
+#define TRACK_DEADBAND_MM        130
+#define TRACK_DEADBAND_MIN_DDEG  50    /* floor for it when far away */
 #define RETURN_CENTRE_MS         10000U
-#define RETURN_CENTRE_ENABLED    1
+/* Off with motion arming: a student sitting still is not "gone". */
+#define RETURN_CENTRE_ENABLED    0
 /* Sign confirmed on 2026-10-28: the head follows the user. Offset 0
  * (radar roughly under the pan axis); adjust if it settles off-centre.
  */
 #define RADAR_TO_PAN_OFFSET_DDEG 0
-#define RADAR_TO_PAN_SIGN        1
-/* Off: the sensor reports gestures from normal movement in front of it
- * (about 40 in 20 min on 2026-10-28) and kept moving the head.
+/* 1: the radar sits on the pan head above the screen and turns with it
+ * (since about 2026-11-11), so its angles are measured from where the
+ * head points. 0: radar fixed to the base (the 2026-10-28 mounting).
+ * TODO(confirm): RADAR_TO_PAN_SIGN has not been re-checked since the
+ * radar moved; with the wrong sign the head runs away to a limit.
  */
-#define GESTURE_NUDGE_ENABLED    0
-#define GESTURE_NUDGE_DDEG       100
-#define GESTURE_PAUSE_MS         5000U
+#define RADAR_ON_HEAD            1
+#define RADAR_TO_PAN_SIGN        1
+/* On since 2026-11-13 as the coarse turn: a left or right movement close
+ * to the desk turns the head a step that way, then the radar refines it.
+ * The sensor also fires on normal movement (about 40 in 20 min on
+ * 2026-10-28), so watch for false turns.
+ */
+#define GESTURE_NUDGE_ENABLED    1
+#define GESTURE_NUDGE_DDEG       150
+#define GESTURE_PAUSE_MS         2000U
 
 /* ---- Base demo: capture --------------------------------------------- */
 #define CAPTURE_SETTLE_WAIT_MS   1500U

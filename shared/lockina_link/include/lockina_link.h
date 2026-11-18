@@ -49,6 +49,7 @@ typedef enum {
     LL_EXPRESSION     = 0x22, /* reserved */
     LL_SKIPPED        = 0x23, /* reserved */
     LL_NOTIFY_STATUS  = 0x24, /* reserved */
+    LL_PRESENCE       = 0x25, /* XIAO -> Pico, no ACK: see below */
     /* Test-bench types, not in the Week 6 list: review with Belle. */
     LL_CAPTURE_REQ    = 0x70, /* Pico -> XIAO, no payload, req_id set */
     LL_CAPTURE_DONE   = 0x71, /* XIAO -> Pico: status, jpeg_size (u32 LE) */
@@ -65,6 +66,20 @@ typedef enum {
 #define LL_THUMB_H          90U
 #define LL_THUMB_PIXELS     (LL_THUMB_W * LL_THUMB_H)
 #define LL_THUMB_PER_FRAME  7U
+
+/* Person detection from the XIAO camera (vision_task). Sent after every
+ * detection cycle (about 1 Hz) and at once when the state changes:
+ *   present (0/1) | people (0..LL_PRESENCE_MAX_PEOPLE) |
+ *   centre_x (0..100, % of frame width, LL_PRESENCE_NO_BOX if none) |
+ *   height (0..100, % of frame height; bigger = closer)
+ * present is debounced on the XIAO, so the Pico can act on it directly.
+ * Not ACKed: the next cycle repeats it. No PRESENCE for
+ * LL_PRESENCE_STALE_US means the camera stopped (skipped, busy or off).
+ */
+#define LL_PRESENCE_LEN         4U
+#define LL_PRESENCE_MAX_PEOPLE  10U
+#define LL_PRESENCE_NO_BOX      255U
+#define LL_PRESENCE_STALE_US    5000000U
 
 typedef enum {
     LL_ROLE_PICO = 0,

@@ -8,6 +8,10 @@ Week 6 design review (pins Section 2, tasks Section 3, protocol Section
 
 Test results are in [TEST_RESULTS.md](TEST_RESULTS.md).
 
+**The product firmware, with every part together, is `lockina_main`: see
+[LOCKINA_MAIN.md](LOCKINA_MAIN.md).** The rest of this page covers the
+shared base, wiring, builds and the single-part test apps.
+
 ## What the demo does
 
 `lockina_base_demo` (Pico) with the XIAO firmware:
@@ -121,7 +125,35 @@ pio run -t upload --upload-port COM11
 ```
 
 The XIAO console is USB Serial/JTAG. Web pages once on Wi-Fi: `/` (live
-view), `:81/stream`, `/capture`, `/last.jpg` (last photo the Pico asked for).
+view, with a "Someone is here / Room is empty" banner), `:81/stream`,
+`/capture`, `/last.jpg` (last photo the Pico asked for), `/presence` (JSON).
+
+### Person detection (is someone in the room?)
+
+`xiao/src/vision_task.c` runs Espressif's esp-dl `pedestrian_detect`
+model (int8, 224x224 input) about once a second on a 320x240 frame
+(Espressif quotes about 115 ms inference on the S3; the measured decode +
+inference time is `last_ms` in `/presence`). It skips cycles while the head
+moves or a Pico photo is being taken. The answer is debounced: **present**
+after 2 detections in a row (about 2 s), **absent** after 5 misses in a
+row (about 5 s). Tune `PRESENT_AFTER` / `ABSENT_AFTER` in that file.
+
+- Console: `PERSON: PRESENT - someone is in the room ...` /
+  `PERSON: ABSENT - room is empty ...` on each change, and a `VISION:`
+  stats line every 30 cycles.
+- Link: a `PRESENCE` frame (0x25, no ACK) after every cycle:
+  `present | people | centre_x % | height %`. On the Pico,
+  `link_presence()` gives the latest one (`valid` is false after 5 s
+  without one), and `EV_PRESENCE` is posted when it changes. The base demo
+  shows `PERSON` / `nobody` / `cam --` on screen line 1 and
+  `person=yes|no|unknown` in its `DEMO` line.
+- Integer only: the model wrapper `person_model.cpp` is the only C++ file
+  and the only one that sees esp-dl's float types; it passes on integer
+  boxes and never reads the score (esp-dl applies its 0.7 threshold).
+- Build notes: the app is now about 3 MB, so `xiao/partitions.csv` gives
+  the factory app 4 MB. `xiao/tools/espdl_models.py` packs the model,
+  a step PlatformIO skips on its own. The first build downloads esp-dl
+  and takes about 10 minutes.
 
 ## Serial consoles
 

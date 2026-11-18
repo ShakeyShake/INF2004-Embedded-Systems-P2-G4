@@ -55,7 +55,8 @@ void feedback_tone_hz(uint16_t freq_hz)
     }
     uint32_t wrap = (1000000U / freq_hz) - 1U;
     pwm_set_wrap(buzzer_slice, (uint16_t)wrap);
-    pwm_set_gpio_level(BUZZER_PIN, (uint16_t)(wrap / 2U));
+    pwm_set_gpio_level(BUZZER_PIN,
+                       (uint16_t)((wrap * BUZZER_VOLUME_PCT) / 200U));
 }
 
 static void leds_init(void)

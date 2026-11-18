@@ -25,6 +25,21 @@ static size_t last_len;
 static SemaphoreHandle_t last_lock;
 static uint16_t *decode_buf;   /* PSRAM, DECODE_MAX_W x DECODE_MAX_H */
 static uint16_t *thumb_buf;    /* PSRAM, LL_THUMB_PIXELS */
+static SemaphoreHandle_t decode_lock;
+
+bool jpeg_decode_rgb565(const uint8_t *jpeg, size_t length, uint16_t *out,
+                        int scale, uint32_t timeout_ms)
+{
+    if ((decode_lock == NULL)
+        || (xSemaphoreTake(decode_lock, pdMS_TO_TICKS(timeout_ms))
+            != pdTRUE)) {
+        return false;
+    }
+    bool ok = jpg2rgb565(jpeg, length, (uint8_t *)out,
+                         (esp_jpeg_image_scale_t)scale);
+    xSemaphoreGive(decode_lock);
+    return ok;
+}
 
 static void reply(uint8_t req_id, uint8_t status, uint32_t bytes)
 {
@@ -49,7 +64,9 @@ static void make_thumb(uint8_t req_id, const camera_fb_t *fb)
         return;
     }
     int64_t t0 = esp_timer_get_time();
-    if (!jpg2rgb565(fb->buf, fb->len, (uint8_t *)decode_buf, JPG_SCALE_4X)) {
+    /* The detector decodes too; it finishes within about 100 ms. */
+    if (!jpeg_decode_rgb565(fb->buf, fb->len, decode_buf, JPG_SCALE_4X,
+                            1000U)) {
         printf("THUMB req %u: JPEG decode failed\n", req_id);
         xSemaphoreGive(thumb_free);
         return;
@@ -131,15 +148,25 @@ static void handle(uint8_t req_id)
            still ? "" : " (gimbal still moving after 1.5 s)");
 }
 
+static volatile bool capturing;
+
 static void camera_task(void *arg)
 {
     capture_req_t req;
     (void)arg;
     for (;;) {
         if (xQueueReceive(capture_q, &req, portMAX_DELAY) == pdTRUE) {
+            capturing = true;
             handle(req.req_id);
+            capturing = false;
         }
     }
+}
+
+bool capture_busy(void)
+{
+    return capturing || ((capture_q != NULL)
+                         && (uxQueueMessagesWaiting(capture_q) > 0U));
 }
 
 bool last_capture_get(const uint8_t **data, size_t *length,
@@ -168,6 +195,7 @@ void camera_start(void)
     /* Allocated once at start-up (NFR13). */
     last_buf = heap_caps_malloc(LAST_CAPTURE_BYTES, MALLOC_CAP_SPIRAM);
     last_lock = xSemaphoreCreateMutex();
+    decode_lock = xSemaphoreCreateMutex();
     decode_buf = heap_caps_malloc(DECODE_MAX_W * DECODE_MAX_H * 2U,
                                   MALLOC_CAP_SPIRAM);
     thumb_buf = heap_caps_malloc(LL_THUMB_PIXELS * 2U, MALLOC_CAP_SPIRAM);

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_camera.h"
@@ -13,12 +14,16 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
+
 #include "app.h"
-#include "secrets.h"   /* WIFI_SSID, WIFI_PASS: gitignored */
+#include "secrets.h"   /* WIFI_SSID and WIFI_PASS: gitignored */
+
+bool telegram_alert_start(void);
+bool telegram_alert_enqueue(uint32_t episode_id);
 
 // XIAO ESP32S3 Sense camera pins (Belle)
 static camera_config_t cam_cfg = {
-    .pin_pwdn = -1,  .pin_reset = -1,  .pin_xclk = 10,
+    .pin_pwdn = -1,  .pin_reset = -1, .pin_xclk = 10,
     .pin_sccb_sda = 40, .pin_sccb_scl = 39,
     .pin_d7 = 48, .pin_d6 = 11, .pin_d5 = 12, .pin_d4 = 14,
     .pin_d3 = 16, .pin_d2 = 18, .pin_d1 = 17, .pin_d0 = 15,
@@ -27,7 +32,7 @@ static camera_config_t cam_cfg = {
     .ledc_timer = LEDC_TIMER_0,
     .ledc_channel = LEDC_CHANNEL_0,
     .pixel_format = PIXFORMAT_JPEG,
-    .frame_size = FRAMESIZE_VGA,       // 640x480
+    .frame_size = FRAMESIZE_VGA,
     .jpeg_quality = 12,
     .fb_count = 2,
     .fb_location = CAMERA_FB_IN_PSRAM,
@@ -39,6 +44,7 @@ static char stream_url[48] = "(not connected yet)";
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
+
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -52,13 +58,24 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(stream_url, sizeof stream_url, "http://" IPSTR "/",
                  IP2STR(&e->ip_info.ip));
         printf("Wi-Fi connected! Open %s in your browser\n", stream_url);
+        #if defined(TELEGRAM_QUEUE_TEST) && TELEGRAM_QUEUE_TEST
+                static bool test_queued = false;
+
+                if (!test_queued) {
+                    test_queued = telegram_alert_enqueue(42U);
+                    puts(test_queued
+                        ? "Telegram queue test: queued episode 42."
+                        : "Telegram queue test: could not queue episode 42.");
+                }
+        #endif
     }
 }
 
 static void wifi_init(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
+        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
         nvs_flash_init();
     }
@@ -76,21 +93,27 @@ static void wifi_init(void)
     strncpy((char *)wc.sta.ssid, WIFI_SSID, sizeof wc.sta.ssid);
     strncpy((char *)wc.sta.password, WIFI_PASS, sizeof wc.sta.password);
     wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;   // iPhone hotspots may use WPA2/WPA3 mixed mode
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     esp_wifi_start();
-    esp_wifi_set_ps(WIFI_PS_NONE);     // no power saving: smoother video
+    esp_wifi_set_ps(WIFI_PS_NONE);
 
-    /* The SSID is printed so you can see which network; never the password. */
+    /* Print the network name, but never the password. */
     printf("Connecting to Wi-Fi \"%s\"...\n", WIFI_SSID);
 }
 
 void app_main(void)
 {
-    /* Link first: HELLO and heartbeats start while the rest boots. */
+    /* Have the alert queue ready before the Pico can send requests. */
+    if (!telegram_alert_start()) {
+        puts("Telegram: could not start alert worker.");
+    }
+
+    /* Start the Pico link while the rest of the board boots. */
     link_start();
-    vTaskDelay(pdMS_TO_TICKS(2000));   // time to open the monitor
+    vTaskDelay(pdMS_TO_TICKS(2000));
 
     printf("LOCKINA XIAO. PSRAM: %u bytes\n",
            (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
@@ -99,6 +122,9 @@ void app_main(void)
     camera_ok = (err == ESP_OK);
     printf("Camera init: %s (0x%x)\n", camera_ok ? "OK" : "FAILED", err);
     camera_start();
+    if (camera_ok) {
+        vision_start();
+    }
 
     wifi_init();
     if (camera_ok) {

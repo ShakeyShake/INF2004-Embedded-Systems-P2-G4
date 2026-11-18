@@ -27,6 +27,11 @@ typedef enum {
     EV_CAPTURE_FAILED,   /* arg = req_id: no ACK after the retries */
     EV_MOTION_ACKED,     /* v1 = round-trip time in us */
     EV_SERVO_SETTLED,    /* arg = servo channel */
+    EV_BUTTON_A_HOLD,    /* Button A held for 3 seconds */
+    EV_PRESENCE,         /* XIAO camera: arg = 1 person in the room, 0 empty,
+                            v1 = people. Posted only when arg changes */
+    EV_NOTIFY_STATUS,    /* XIAO Telegram alert: arg = 0 queued, 1 sent,
+                            2 failed; v1 = absence episode */
     EV_COUNT
 } event_type_t;
 

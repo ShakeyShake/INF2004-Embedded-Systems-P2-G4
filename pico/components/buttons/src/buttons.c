@@ -6,6 +6,9 @@
 #include "lockina_config.h"
 
 #define BUTTON_COUNT 2U
+#define BUTTON_A_HOLD_US 3000000ULL
+
+static bool button_a_hold_sent = false;
 
 static const uint pins[BUTTON_COUNT] = {BUTTON_A_PIN, BUTTON_B_PIN};
 static debounce_t db[BUTTON_COUNT];
@@ -68,11 +71,22 @@ void buttons_poll(uint64_t now_us)
                                      db[index].press_start_us);
             break;
         case DB_EVENT_RELEASE:
+            if (index == BUTTON_A) {
+                button_a_hold_sent = false;
+            }
             (void)events_post_simple(EV_BUTTON_RELEASE, (uint16_t)index, 0,
                                      0, now_us);
             break;
         default:
             break;
+        }
+
+        if ((index == BUTTON_A) && pressed && !button_a_hold_sent
+            && (db[index].state == DB_PRESSED)
+            && (now_us >= db[index].press_start_us)
+            && ((now_us - db[index].press_start_us) >= BUTTON_A_HOLD_US)) {
+            button_a_hold_sent =
+                events_post_simple(EV_BUTTON_A_HOLD, BUTTON_A, 0, 0, now_us);
         }
     }
     health_checkin(health_id, now_us);

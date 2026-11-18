@@ -2,6 +2,7 @@
 
 > Integration base (all parts together, self-test and demo): see
 > [docs/INTEGRATION.md](docs/INTEGRATION.md).
+> The product firmware (`lockina_main`): [docs/LOCKINA_MAIN.md](docs/LOCKINA_MAIN.md).
 
 Separate sensor tests for a **Cytron Maker Pi Pico carrying a Pico W**,
 sharing the Pico SDK, build script and USB serial monitor.

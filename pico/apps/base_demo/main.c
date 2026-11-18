@@ -31,6 +31,7 @@
 #include "servo.h"
 #include "touch.h"
 #include "tracker.h"
+#include "tracker_config.h"
 
 #define TEXT_LINES      8U
 #define TEXT_CHARS      20U
@@ -227,21 +228,7 @@ static void start_move(int32_t target_ddeg)
 
 static tracker_cfg_t tracker_config(void)
 {
-    tracker_cfg_t cfg;
-    cfg.min_range_mm = MIN_RANGE_MM;
-    cfg.max_range_mm = MAX_RANGE_MM;
-    cfg.speed_min_cm_s = SPEED_MIN_CM_S;
-    cfg.radar_sign = RADAR_TO_PAN_SIGN;
-    cfg.radar_offset_ddeg = RADAR_TO_PAN_OFFSET_DDEG;
-    cfg.limit_ddeg = SERVO_PAN_LIMIT_DDEG;
-    cfg.deadband_ddeg = TRACK_DEADBAND_DDEG;
-    cfg.min_samples = TRACK_MIN_SAMPLES;
-    cfg.confirm_windows = TRACK_CONFIRM_WINDOWS;
-    cfg.period_us = TRACK_PERIOD_MS * 1000U;
-    cfg.settle_us = SETTLE_MS * 1000U;
-    cfg.return_us = RETURN_CENTRE_MS * 1000U;
-    cfg.return_enabled = (RETURN_CENTRE_ENABLED != 0);
-    return cfg;
+    return lockina_tracker_cfg();
 }
 
 /* ---- Capture ---------------------------------------------------------- */
@@ -414,6 +401,11 @@ static void handle_event(const event_t *event, uint64_t now)
             motion_sent = false;
         }
         break;
+    case EV_PRESENCE:
+        printf("EVENT PRESENCE %s people=%" PRId32 "\n",
+               (event->arg != 0U) ? "someone is in the room" : "room empty",
+               event->v1);
+        break;
     case EV_LINK_UP:
     case EV_LINK_DOWN:
     case EV_RADAR_FAULT:
@@ -433,8 +425,10 @@ static void update_screen(uint64_t now)
     radar_stats_t r = radar_stats();
     bool paused = now < tracking_paused_until;
 
-    set_line(1U, link_up() ? GFX_GREEN : GFX_RED, false, "link %s",
-             link_up() ? "UP" : "down");
+    link_presence_t who = link_presence(now);
+    set_line(1U, link_up() ? GFX_GREEN : GFX_RED, false, "link %s  %s",
+             link_up() ? "UP" : "down",
+             !who.valid ? "cam --" : (who.present ? "PERSON" : "nobody"));
     set_line(2U, r.online ? GFX_WHITE : GFX_RED, false,
              "radar %" PRIu32 " fps", r.fps);
     if (trk.have_target) {
@@ -455,13 +449,16 @@ static void log_summary(uint64_t now)
     char b[12];
     radar_stats_t r = radar_stats();
     health_stats_t h = health_stats();
+    link_presence_t who = link_presence(now);
 
-    printf("DEMO t=%" PRIu32 "s track=%s pan=%s target=%s x=%" PRId32
+    printf("DEMO t=%" PRIu32 "s person=%s people=%u track=%s pan=%s target=%s x=%" PRId32
            " y=%" PRId32 " fps=%" PRIu32 " samples=%" PRIu32 " blanked=%"
            PRIu32 " moves=%" PRIu32 " returns=%" PRIu32 " link=%s photos=%"
            PRIu32 "/%" PRIu32 " last=%s gestures_ignored=%" PRIu32
            " loop_max=%" PRIu32 "us\n",
            (uint32_t)(now / 1000000U),
+           !who.valid ? "unknown" : (who.present ? "yes" : "no"),
+           (unsigned int)who.people,
            !tracking_on ? "off"
                         : ((now < tracking_paused_until) ? "paused" : "on"),
            ddeg_str(a, sizeof(a), servo_angle(SERVO_PAN)),
@@ -542,6 +539,7 @@ int main(void)
             tracker_note_motion(&trk, now);
         }
         ld2450_report_t report;
+        tracker_set_head(&trk, servo_angle(SERVO_PAN));
         while (radar_next_report(&report, NULL)) {
             tracker_feed(&trk, &report, moving, now);
         }

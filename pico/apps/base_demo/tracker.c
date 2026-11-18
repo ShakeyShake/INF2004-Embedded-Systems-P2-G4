@@ -97,6 +97,75 @@ void tracker_note_motion(tracker_t *tracker, uint64_t now_us)
     tracker->blank_until_us = now_us + tracker->cfg.settle_us;
 }
 
+void tracker_set_head(tracker_t *tracker, int32_t head_ddeg)
+{
+    tracker->head_ddeg = head_ddeg;
+}
+
+/* Target position in pan coordinates. A radar on the head measures from
+ * where the head points, so the head angle is added.
+ */
+static int32_t to_bearing(const tracker_t *tracker, int32_t x_mm, int32_t y_mm)
+{
+    const tracker_cfg_t *cfg = &tracker->cfg;
+    int32_t bearing = (cfg->radar_sign * tracker_bearing_ddeg(x_mm, y_mm))
+        + cfg->radar_offset_ddeg;
+    if (cfg->radar_on_head) {
+        bearing += tracker->head_ddeg;
+    }
+    return clamp32(bearing, cfg->limit_ddeg);
+}
+
+/* Nearest in-range target that is moving. */
+static bool pick_moving(const tracker_cfg_t *cfg,
+                        const ld2450_report_t *report, ld2450_target_t *out)
+{
+    bool found = false;
+    int64_t best = 0;
+
+    for (unsigned int i = 0U; i < LD2450_TARGET_COUNT; ++i) {
+        const ld2450_target_t *t = &report->targets[i];
+        if (!t->present || (t->y_mm < cfg->min_range_mm)
+            || (t->y_mm > cfg->max_range_mm) || (abs32(t->x_mm) >= t->y_mm)
+            || (abs32(t->speed_cm_s) <= cfg->speed_min_cm_s)) {
+            continue;
+        }
+        int64_t dist = ((int64_t)t->x_mm * t->x_mm)
+            + ((int64_t)t->y_mm * t->y_mm);
+        if (!found || (dist < best)) {
+            *out = *t;
+            best = dist;
+            found = true;
+        }
+    }
+    return found;
+}
+
+/* in-range target closest in bearing to the locked one, within the gate */
+static bool pick_gated(const tracker_t *tracker, const ld2450_report_t *report,
+                       ld2450_target_t *out)
+{
+    const tracker_cfg_t *cfg = &tracker->cfg;
+    bool found = false;
+    int32_t best = 0;
+
+    for (unsigned int i = 0U; i < LD2450_TARGET_COUNT; ++i) {
+        const ld2450_target_t *t = &report->targets[i];
+        if (!t->present || (t->y_mm < cfg->min_range_mm)
+            || (t->y_mm > cfg->max_range_mm) || (abs32(t->x_mm) >= t->y_mm)) {
+            continue;
+        }
+        int32_t diff = abs32(to_bearing(tracker, t->x_mm, t->y_mm)
+                             - tracker->last_bearing_ddeg);
+        if ((diff <= cfg->gate_ddeg) && (!found || (diff < best))) {
+            *out = *t;
+            best = diff;
+            found = true;
+        }
+    }
+    return found;
+}
+
 void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
                   bool servo_moving, uint64_t now_us)
 {
@@ -106,17 +175,54 @@ void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
     if (servo_moving) {
         tracker_note_motion(tracker, now_us);
     }
-    tracker->have_target = tracker_pick(&tracker->cfg, report, &target);
-    if (!tracker->have_target) {
-        return;
+    bool locked = (tracker->cfg.gate_ddeg > 0)
+        && (now_us < tracker->lock_until_us);
+    if (tracker->cfg.motion_arm_us > 0U) {
+        if (servo_moving || (now_us < tracker->blank_until_us)) {
+            /* Everything the radar reports now is caused by the head
+             * turning: forget who was being followed.
+             */
+            tracker->armed_until_us = 0U;
+            tracker->moving_streak = 0U;
+            tracker->have_target = false;
+            ++tracker->blanked;
+            return;
+        }
+        if (pick_moving(&tracker->cfg, report, &target)) {
+            ++tracker->moving_streak;
+            if (tracker->moving_streak < tracker->cfg.motion_min_reports) {
+                return;
+            }
+            tracker->armed_until_us = now_us + tracker->cfg.motion_arm_us;
+        } else {
+            tracker->moving_streak = 0U;
+            if ((now_us >= tracker->armed_until_us)
+                || !pick_gated(tracker, report, &target)) {
+                tracker->have_target = false;
+                ++tracker->ignored_still;
+                return;
+            }
+        }
+        tracker->have_target = true;
+    } else if (locked) {
+        tracker->have_target = pick_gated(tracker, report, &target);
+        if (!tracker->have_target) {
+            /* someone else in view while the user is briefly lost - not a reason to turn */
+            ++tracker->gated_out;
+            return;
+        }
+    } else {
+        tracker->have_target = tracker_pick(&tracker->cfg, report, &target);
+        if (!tracker->have_target) {
+            return;
+        }
     }
+    tracker->lock_until_us = now_us + tracker->cfg.lock_us;
     /* Someone is there, even if this sample is blanked. */
     tracker->last_target_us = now_us;
     tracker->returned = false;
-    int32_t bearing = tracker->cfg.radar_sign
-        * tracker_bearing_ddeg(target.x_mm, target.y_mm)
-        + tracker->cfg.radar_offset_ddeg;
-    tracker->last_bearing_ddeg = clamp32(bearing, tracker->cfg.limit_ddeg);
+    tracker->last_bearing_ddeg = to_bearing(tracker, target.x_mm,
+                                            target.y_mm);
     tracker->last_x_mm = target.x_mm;
     tracker->last_y_mm = target.y_mm;
     if (servo_moving || (now_us < tracker->blank_until_us)) {
@@ -124,15 +230,34 @@ void tracker_feed(tracker_t *tracker, const ld2450_report_t *report,
         return;
     }
     if (tracker->count < TRACKER_MAX_SAMPLES) {
+        tracker->window_y[tracker->count] = target.y_mm;
         tracker->window[tracker->count++] = tracker->last_bearing_ddeg;
     }
     ++tracker->samples;
 }
 
+/* median distance of the window samples - same sort as window_median */
+static int32_t window_median_y(const tracker_t *tracker)
+{
+    int32_t sorted[TRACKER_MAX_SAMPLES];
+    uint32_t n = tracker->count;
+
+    for (uint32_t i = 0U; i < n; ++i) {
+        int32_t value = tracker->window_y[i];
+        uint32_t j = i;
+        while ((j > 0U) && (sorted[j - 1U] > value)) {
+            sorted[j] = sorted[j - 1U];
+            --j;
+        }
+        sorted[j] = value;
+    }
+    return sorted[(n - 1U) / 2U];
+}
+
 /* Median of the window (insertion sort of a copy; at most 32 values).
- * For an even count the lower middle value is used.
+ * For an even count the lower middle value is used. *spread = iqr.
  */
-static int32_t window_median(const tracker_t *tracker)
+static int32_t window_median(const tracker_t *tracker, int32_t *spread)
 {
     int32_t sorted[TRACKER_MAX_SAMPLES];
     uint32_t n = tracker->count;
@@ -146,6 +271,7 @@ static int32_t window_median(const tracker_t *tracker)
         }
         sorted[j] = value;
     }
+    *spread = sorted[(3U * (n - 1U)) / 4U] - sorted[(n - 1U) / 4U];
     return sorted[(n - 1U) / 2U];
 }
 
@@ -156,29 +282,62 @@ tracker_action_t tracker_decide(tracker_t *tracker, int32_t current_ddeg,
         return TRACK_HOLD;
     }
     tracker_action_t action = TRACK_HOLD;
+    tracker->last_count = tracker->count;
+    int32_t spread = 0;
     if (tracker->count >= tracker->cfg.min_samples) {
-        int32_t target = clamp32(window_median(tracker),
+        tracker->last_median_ddeg = window_median(tracker, &spread);
+        tracker->last_spread_ddeg = spread;
+    }
+    bool noisy = (tracker->cfg.max_spread_ddeg > 0)
+        && (tracker->count >= tracker->cfg.min_samples)
+        && (spread > tracker->cfg.max_spread_ddeg);
+    if (noisy) {
+        /* person is moving around in the window - the median is a guess, wait it out */
+        ++tracker->spread_skips;
+        tracker->streak = 0U;
+    } else if (tracker->count >= tracker->cfg.min_samples) {
+        int32_t target = clamp32(tracker->last_median_ddeg,
                                  tracker->cfg.limit_ddeg);
         int32_t offset = target - current_ddeg;
-        if (abs32(offset) > tracker->cfg.deadband_ddeg) {
+        int32_t deadband = tracker->cfg.deadband_ddeg;
+        if (tracker->cfg.deadband_mm > 0) {
+            int32_t y = window_median_y(tracker);
+            deadband = tracker_bearing_ddeg(tracker->cfg.deadband_mm, y);
+            if (deadband < tracker->cfg.deadband_min_ddeg) {
+                deadband = tracker->cfg.deadband_min_ddeg;
+            }
+        }
+        tracker->last_deadband_ddeg = deadband;
+        int32_t threshold = deadband;
+        if ((tracker->cfg.follow_up_ddeg > 0)
+            && (now_us < tracker->follow_up_until_us)) {
+            /* never looser than the far-away deadband would be anyway */
+            threshold = (tracker->cfg.follow_up_ddeg < deadband)
+                ? tracker->cfg.follow_up_ddeg : deadband;
+        }
+        if (abs32(offset) > threshold) {
             /* The same move must be seen in consecutive windows: same
              * side of the current angle and close to the last candidate.
              */
             bool same_side = (offset > 0)
                 == ((tracker->pending_ddeg - current_ddeg) > 0);
             bool close = abs32(target - tracker->pending_ddeg)
-                <= tracker->cfg.deadband_ddeg;
+                <= threshold;
             if ((tracker->streak > 0U) && same_side && close) {
                 ++tracker->streak;
             } else {
                 tracker->streak = 1U;
             }
             tracker->pending_ddeg = target;
-            if (tracker->streak >= tracker->cfg.confirm_windows) {
+            uint32_t needed = ((tracker->cfg.fast_offset_ddeg > 0)
+                               && (abs32(offset) >= tracker->cfg.fast_offset_ddeg))
+                ? 1U : tracker->cfg.confirm_windows;
+            if (tracker->streak >= needed) {
                 tracker->streak = 0U;
                 *target_ddeg = target;
                 ++tracker->moves;
                 action = TRACK_MOVE;
+                tracker->follow_up_until_us = now_us + tracker->cfg.follow_up_us;
             }
         } else {
             tracker->streak = 0U;
