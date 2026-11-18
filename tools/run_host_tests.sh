@@ -31,6 +31,10 @@ run test_pure_modules -Ipico/components/core/include -Ipico/components/servo/inc
     pico/components/core/src/ring_buffer.c
 run test_tracker -Ipico/apps/base_demo -Ipico/components/mmwave/include \
     pico/tests/test_tracker.c pico/apps/base_demo/tracker.c
+run test_gesture_confirm -Ipico/components/gesture/include \
+    pico/tests/test_gesture_confirm.c pico/components/gesture/src/gesture_confirm.c
+run test_radar_presence -Ipico/components/mmwave/include \
+    pico/tests/test_radar_presence.c pico/components/mmwave/src/radar_presence.c
 run test_session -Ipico/components/session/include \
     pico/tests/test_session.c pico/components/session/src/session.c
 run test_olivia_modules -Ipico/include -Ipico/components/xp/include \
