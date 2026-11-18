@@ -123,9 +123,34 @@ typing or writing the head sometimes turns toward the hand (by up to about
 reduces this. Place LOCKINA so the head faces the seat when centred; with
 the seat about 45 deg off, tracking sat at its pan limit.
 
-Not yet run: one hour seated with the camera covered on `lockina_main`
-(NFR20). The 470 uF capacitor across the radar supply was not fitted; no
-drop-outs were seen without it.
+### One hour seated (NFR20)
+
+Firmware `lockina_main` (real time) with `RADAR_RAW_LOG 1`, so every radar
+report is in the log and can be replayed with `tools/presence_replay.c`.
+
+The first three attempts, with the camera covered, each found a way the
+radar alone lost a seated person; each was fixed in `radar_presence.c`
+and covered by a host test:
+
+| Attempt | What went wrong | Fix |
+| --- | --- | --- |
+| test3_hour.log | Something moving 2 m away, then an arm 27 cm from the body, took the anchor; false AWAY after 2 min | A still target at the anchor keeps it; movement elsewhere does not move it |
+| test3_hour2.log | A target 1.8 m away pulled the head 41 deg; the seated person moved about 40 cm in the radar's view and was dropped. The LD2450 target also slid 80 cm away from the person at speed 0 | After a head move the anchor is found again by distance; tracking ignores targets beyond 1.2 m; the anchor moves at most 15 mm per report; a dropped spot is remembered for 20 s |
+| test3_hour3.log | One report without the person, while something moved 1.1 m away, gave that target the anchor; false AWAY after 10 min | A mover takes the anchor only after the anchor has been empty for 1 s |
+
+Final run (camera uncovered, as in normal use):
+
+| Check | Result | Log |
+| --- | --- | --- |
+| 62 min seated (15:55:18-16:57:33) | No false AWAY, `false_pending=0`. Radar "present" for all 3741 s; the camera saw the person 78 % of the time. Radar faults 0, gesture turns 0 (11 gestures from normal movement) | test3_hour4.log |
+| Then camera covered, double swipe, walk out | AWAY 17 s after the swipe | test3_hour4.log |
+
+On coming back the person stood about 1.8 m away, at the edge of the
+1.5 m desk zone, and the state switched between AWAY and RETURNED about
+ten times until they sat down.
+
+The 470 uF capacitor across the radar supply was not fitted; no
+drop-outs were seen without it in about 3 hours of runs.
 
 Found during testing (other areas): the persist log filled on long
 `lockina_main_fast` runs (`free_pages=0`, every later `SAVE ok=0`); the
