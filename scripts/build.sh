@@ -13,7 +13,9 @@ case "$test_name" in
     base)      target=lockina_base_demo ;;
     bringup)   target=lockina_bringup ;;
     ui)        target=lockina_ui_preview ;;
-    *) echo "unknown target '$test_name' (main|main-fast|reactions|selftest|base|bringup|ui)" >&2; exit 2 ;;
+    track_tune) target=lockina_track_tune ;;
+    head_scan) target=lockina_head_scan ;;
+    *) echo "unknown target '$test_name' (main|main-fast|reactions|selftest|base|bringup|ui|track_tune|head_scan)" >&2; exit 2 ;;
 esac
 
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk 1.5.1 folder}"

@@ -160,7 +160,8 @@ static void print_cfg(void)
            " deadband_mm=%" PRId32 " deadband_min=%" PRId32
            " offset=%" PRId32 " limit=%" PRId32 " min_mm=%" PRId32
            " max_mm=%" PRId32 " speed_min=%" PRId32 " return=%" PRIu32
-           " return_on=%d deg_s=%d\n",
+           " return_on=%d deg_s=%d on_head=%d arm=%" PRIu32
+           " arm_reports=%" PRIu32 "\n",
            live ? "live" : "record", c->deadband_ddeg, c->confirm_windows,
            c->period_us / 1000U, c->min_samples, c->settle_us / 1000U,
            c->fast_offset_ddeg, c->max_spread_ddeg, c->gate_ddeg,
@@ -168,12 +169,14 @@ static void print_cfg(void)
            c->follow_up_us / 1000U, c->deadband_mm, c->deadband_min_ddeg,
            c->radar_offset_ddeg,
            c->limit_ddeg, c->min_range_mm, c->max_range_mm, c->speed_min_cm_s,
-           c->return_us / 1000U, c->return_enabled ? 1 : 0, SERVO_MAX_DEG_PER_S);
+           c->return_us / 1000U, c->return_enabled ? 1 : 0, SERVO_MAX_DEG_PER_S,
+           c->radar_on_head ? 1 : 0, c->motion_arm_us / 1000U,
+           c->motion_min_reports);
 }
 
 static void start_run(bool live_run, uint64_t now_us)
 {
-    /* a run with a dead radar is 4.5 min of nothing - refuse up front */
+    /* a run with a dead radar is minutes of nothing - refuse up front */
     if (radar_stats().fps == 0U) {
         printf("X no radar data - check the radar cable and power, then press again\n");
         feedback_play(TONE_ERROR);
@@ -292,12 +295,14 @@ int main(void)
             tracker_feed(&trk, &report, moving, now_us);
             if (state == RUN_STEP) {
                 const ld2450_target_t *t = report.targets;
-                printf("R %" PRIu32 " %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+                /* last field = head angle: on-head radar data is relative to it */
+                printf("R %" PRIu32 " %d %d %d %d %d %d %d %d %d %d %d %d %d"
+                       " %" PRId32 "\n",
                        (uint32_t)(now_us / 1000U),
                        t[0].x_mm, t[0].y_mm, t[0].speed_cm_s, t[0].present ? 1 : 0,
                        t[1].x_mm, t[1].y_mm, t[1].speed_cm_s, t[1].present ? 1 : 0,
                        t[2].x_mm, t[2].y_mm, t[2].speed_cm_s, t[2].present ? 1 : 0,
-                       moving ? 1 : 0);
+                       moving ? 1 : 0, servo_angle(SERVO_PAN));
             }
         }
 

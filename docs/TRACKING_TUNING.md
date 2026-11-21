@@ -15,6 +15,14 @@ Owner: Olivia Lam. This tunes Shi Qi's radar tracker so it follows real seat cha
 
 All apps (base demo, reactions demo, tuner) read these through `tracker_config.h`, so there is one set of numbers.
 
+## Radar on the head (from 2026-11-13)
+
+The radar now sits on the pan head and turns with it, and the new 3D-printed mount fixes everything in place. Recordings made before that (record1-3, live1-2) had the radar on the base, so the settings must be re-tuned:
+
+- `lockina_track_tune` logs the head angle as the last field of every `R` line, plus `on_head`, `arm` and `arm_reports` in the `C` line.
+- `track_replay` turns on-head readings back into base coordinates, then simulates what the radar would see at the simulated head angle. It cannot fake the ghost targets a real head move produces, so `SETTLE_MS` and `TRACK_MOTION_ARM_MS` still need a live run to confirm.
+- The sweep now also searches `TRACK_MOTION_ARM_MS`, `SETTLE_MS` and `MIN_RANGE_MM` (the open item in `LOCKINA_MAIN.md`).
+
 ## Test procedure
 
 Firmware: `lockina_track_tune`. It guides you through 9 steps on screen (about 2.5 minutes), with two beeps at each new step:

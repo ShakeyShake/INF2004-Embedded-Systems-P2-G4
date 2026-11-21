@@ -8,6 +8,8 @@
  * live logs (live=1): heading comes from the W lines, nothing is simulated.
  * prints one SEG line per step: idx name moves first_move_ms final truth n_truth
  */
+#define _DEFAULT_SOURCE   /* M_PI under -std=c99 */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +35,15 @@ typedef struct {
 
 static seg_t segs[MAX_STEPS];
 static int nseg = -1;
+
+/* rotate a radar point by ddeg (positive = bearing increases). laptop tool - floats are fine here */
+static void rotate(int x, int y, double ddeg, int16_t *ox, int16_t *oy)
+{
+    double r = sqrt((double)x * x + (double)y * y);
+    double a = atan2((double)x, (double)y) + (ddeg / 10.0) * (M_PI / 180.0);
+    *ox = (int16_t)lround(r * sin(a));
+    *oy = (int16_t)lround(r * cos(a));
+}
 
 static int cmp_i32(const void *a, const void *b)
 {
@@ -90,10 +101,10 @@ int main(int argc, char **argv)
             cfg.deadband_min_ddeg = cfg_get(line, "deadband_min", 0);
             cfg.radar_sign = cfg_get(line, "sign", cfg.radar_sign);
             cfg.radar_offset_ddeg = cfg_get(line, "offset", 0);
-            /* recordings so far were made with the radar on the base */
-            cfg.radar_on_head = false;
-            cfg.motion_arm_us = 0U;
-            cfg.motion_min_reports = 0U;
+            /* logs from before 2026-11-21 have no on_head field = radar on the base */
+            cfg.radar_on_head = cfg_get(line, "on_head", 0) != 0;
+            cfg.motion_arm_us = (uint32_t)cfg_get(line, "arm", 0) * 1000U;
+            cfg.motion_min_reports = (uint32_t)cfg_get(line, "arm_reports", 0);
             cfg.limit_ddeg = cfg_get(line, "limit", cfg.limit_ddeg);
             cfg.min_range_mm = cfg_get(line, "min_mm", cfg.min_range_mm);
             cfg.max_range_mm = cfg_get(line, "max_mm", cfg.max_range_mm);
@@ -129,6 +140,11 @@ int main(int argc, char **argv)
         else if (!strcmp(key, "deadband_min")) cfg.deadband_min_ddeg = (int32_t)v;
         else if (!strcmp(key, "deg_s")) deg_s = (int32_t)v;
         else if (!strcmp(key, "live")) live = (int)v;
+        else if (!strcmp(key, "on_head")) cfg.radar_on_head = v != 0;
+        else if (!strcmp(key, "arm")) cfg.motion_arm_us = (uint32_t)v * 1000U;
+        else if (!strcmp(key, "arm_reports")) cfg.motion_min_reports = (uint32_t)v;
+        else if (!strcmp(key, "min_mm")) cfg.min_range_mm = (int32_t)v;
+        else if (!strcmp(key, "speed_min")) cfg.speed_min_cm_s = (int32_t)v;
         else fprintf(stderr, "unknown key %s\n", key);
     }
     fseek(f, data_start, SEEK_SET);
@@ -173,14 +189,20 @@ int main(int argc, char **argv)
             }
         } else if (line[0] == 'R' && started && nseg >= 0) {
             ld2450_report_t rep;
-            int v[13];
+            int v[14];
             memset(&rep, 0, sizeof rep);
-            if (sscanf(line, "R %lu %d %d %d %d %d %d %d %d %d %d %d %d %d", &t,
-                       &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
-                       &v[8], &v[9], &v[10], &v[11], &v[12]) != 14) continue;
+            v[13] = 0;   /* head angle - absent in older logs (head was at 0 or radar on the base) */
+            int got = sscanf(line, "R %lu %d %d %d %d %d %d %d %d %d %d %d %d %d %d", &t,
+                             &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
+                             &v[8], &v[9], &v[10], &v[11], &v[12], &v[13]);
+            if (got < 14) continue;
+            /* everything below works in base coordinates. an on-head radar measured
+             * from where the head pointed when the line was logged - undo that first
+             */
+            double head_logged = cfg.radar_on_head ? v[13] : 0.0;
             for (int i = 0; i < 3; ++i) {
-                rep.targets[i].x_mm = (int16_t)v[i * 4];
-                rep.targets[i].y_mm = (int16_t)v[i * 4 + 1];
+                rotate(v[i * 4], v[i * 4 + 1], cfg.radar_sign * head_logged,
+                       &rep.targets[i].x_mm, &rep.targets[i].y_mm);
                 rep.targets[i].speed_cm_s = (int16_t)v[i * 4 + 2];
                 rep.targets[i].present = v[i * 4 + 3] != 0;
             }
@@ -211,6 +233,18 @@ int main(int argc, char **argv)
             else if (pos > cmd) pos = (pos - step < cmd) ? cmd : pos - step;
             int moving = pos != cmd;
             if (moving) tracker_note_motion(&trk, now);
+            if (cfg.radar_on_head) {
+                /* what the radar would have seen with the head at the simulated angle.
+                 * can't fake the ghost targets a real head move makes - settle/arm
+                 * still need a live run to prove them
+                 */
+                for (int i = 0; i < 3; ++i) {
+                    rotate(rep.targets[i].x_mm, rep.targets[i].y_mm,
+                           -(double)cfg.radar_sign * pos,
+                           &rep.targets[i].x_mm, &rep.targets[i].y_mm);
+                }
+                tracker_set_head(&trk, pos);
+            }
             tracker_feed(&trk, &rep, moving != 0, now);
             int32_t target = 0;
             tracker_action_t a = tracker_decide(&trk, cmd, &target, now);
