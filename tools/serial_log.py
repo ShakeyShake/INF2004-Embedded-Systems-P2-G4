@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """show and save everything the pico prints. ctrl-c to stop.
+lines typed here go to the pico too (selftest menu: s3, stop, ...).
 
     python3 tools/serial_log.py logs/liv_check.log            # finds the pico
     python3 tools/serial_log.py logs/x.log /dev/cu.usbmodem1101
@@ -8,6 +9,7 @@ no pip packages.
 """
 import glob
 import os
+import select
 import sys
 import termios
 import time
@@ -22,7 +24,7 @@ def main():
     if not ports:
         sys.exit("no pico found - is the micro-usb cable plugged into the pico?")
     out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(ports[0], os.O_RDONLY | os.O_NOCTTY)
+    fd = os.open(ports[0], os.O_RDWR | os.O_NOCTTY)
     attrs = termios.tcgetattr(fd)
     attrs[0] = attrs[1] = attrs[3] = 0
     attrs[2] |= termios.CREAD | termios.CLOCAL
@@ -32,6 +34,14 @@ def main():
     with open(out, "a") as f:
         try:
             while True:
+                ready, _, _ = select.select([fd, sys.stdin], [], [], 0.05)
+                if sys.stdin in ready:
+                    typed = sys.stdin.readline()
+                    if typed:
+                        os.write(fd, typed.strip().encode() + b"\r")
+                        f.write(f"> {typed.strip()}\n")
+                if fd not in ready:
+                    continue
                 chunk = os.read(fd, 4096)
                 if not chunk:
                     time.sleep(0.01)
