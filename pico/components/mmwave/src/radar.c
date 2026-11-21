@@ -25,6 +25,7 @@ static uint32_t frames_this_second;
 static uint64_t second_start_us;
 static uint64_t last_frame_us;
 static bool fault_posted;
+static uint64_t silent_since_us;   /* last frame before the fault */
 static int health_id = -1;
 
 /* ISR: copy bytes only. */
@@ -94,11 +95,17 @@ void radar_poll(uint64_t now_us)
     bool silent = (now_us - last_frame_us) >= (RADAR_FAULT_MS * 1000ULL);
     if (silent && !fault_posted) {
         fault_posted = true;
+        silent_since_us = last_frame_us;
         stats.online = false;
         ++stats.faults;
         (void)events_post_simple(EV_RADAR_FAULT, 0U, 0, 0, now_us);
     } else if (!silent && fault_posted) {
         fault_posted = false;
+        uint32_t ms = (uint32_t)((now_us - silent_since_us) / 1000U);
+        stats.fault_ms_total += ms;
+        if (ms > stats.fault_ms_max) {
+            stats.fault_ms_max = ms;
+        }
         stats.online = true;
         (void)events_post_simple(EV_RADAR_OK, 0U, 0, 0, now_us);
     } else if (!silent) {
@@ -129,9 +136,13 @@ void radar_reset_stats(void)
 {
     bool online = stats.online;
     uint32_t faults = stats.faults;
+    uint32_t fault_ms_total = stats.fault_ms_total;
+    uint32_t fault_ms_max = stats.fault_ms_max;
     memset(&stats, 0, sizeof(stats));
     stats.online = online;
     stats.faults = faults;
+    stats.fault_ms_total = fault_ms_total;
+    stats.fault_ms_max = fault_ms_max;
     parser.bad_frames = 0U;
     ring.overflow = 0U;
     ring.high_water = 0U;

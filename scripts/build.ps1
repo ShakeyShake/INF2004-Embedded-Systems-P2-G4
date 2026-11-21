@@ -2,7 +2,7 @@ param(
     [string]$SdkRoot = 'C:\Program Files\Raspberry Pi\Pico SDK v1.5.1',
     [ValidateSet('maker', 'main')][string]$Wiring = 'main',
     [ValidateSet('pico', 'pico_w')][string]$Board = 'pico_w',
-        [ValidateSet('gesture', 'mmwave', 'bringup', 'selftest', 'base', 'ui', 'reactions', 'main', 'main-fast')][string]$Test = 'gesture'
+        [ValidateSet('gesture', 'mmwave', 'bringup', 'selftest', 'base', 'ui', 'reactions', 'main', 'main-fast', 'head-scan')][string]$Test = 'gesture'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
@@ -31,7 +31,8 @@ try {
     if ($Test -eq 'reactions') { $target = 'lockina_reactions_demo' }
     if ($Test -eq 'main') { $target = 'lockina_main' }
     if ($Test -eq 'main-fast') { $target = 'lockina_main_fast' }
-    if (@('bringup', 'selftest', 'base', 'ui', 'reactions', 'main', 'main-fast') -contains $Test) {
+    if ($Test -eq 'head-scan') { $target = 'lockina_head_scan' }
+    if (@('bringup', 'selftest', 'base', 'ui', 'reactions', 'main', 'main-fast', 'head-scan') -contains $Test) {
         $buildDir = Join-Path $projectRoot 'build-integration'
     }
     # CMake caches contain absolute paths. Refresh after moving/renaming

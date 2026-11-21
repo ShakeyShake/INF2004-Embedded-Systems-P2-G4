@@ -35,8 +35,10 @@ set(LOCKINA_SOURCES
     ${LOCKINA_ROOT}/components/buttons/src/buttons.c
     ${LOCKINA_ROOT}/components/mmwave/src/ld2450.c
     ${LOCKINA_ROOT}/components/mmwave/src/radar.c
+    ${LOCKINA_ROOT}/components/mmwave/src/radar_presence.c
     ${LOCKINA_ROOT}/components/gesture/src/gr10_30.c
     ${LOCKINA_ROOT}/components/gesture/src/gesture.c
+    ${LOCKINA_ROOT}/components/gesture/src/gesture_confirm.c
     ${LOCKINA_ROOT}/components/display/src/display.c
     ${LOCKINA_ROOT}/components/display/src/gfx.c
     ${LOCKINA_ROOT}/components/servo/src/servo_math.c
@@ -139,3 +141,11 @@ lockina_add_app(lockina_track_tune
     ${LOCKINA_ROOT}/apps/base_demo/tracker.c
 )
 target_include_directories(lockina_track_tune PRIVATE ${LOCKINA_ROOT}/apps/base_demo)
+
+# radar-on-head check: holds the head at fixed angles, logs where the radar
+# sees a seated person (radar and gesture, 2026-11-18)
+lockina_add_app(lockina_head_scan
+    ${LOCKINA_ROOT}/apps/head_scan/main.c
+    ${LOCKINA_ROOT}/apps/base_demo/tracker.c
+)
+target_include_directories(lockina_head_scan PRIVATE ${LOCKINA_ROOT}/apps/base_demo)

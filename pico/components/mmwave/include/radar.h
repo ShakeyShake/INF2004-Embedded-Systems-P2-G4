@@ -20,6 +20,8 @@ typedef struct {
     uint32_t reports_dropped; /* report queue overwritten unread */
     uint32_t fps;             /* frames in the last full second */
     uint32_t faults;
+    uint32_t fault_ms_total;  /* silent time of faults that ended */
+    uint32_t fault_ms_max;    /* longest one, from the last frame */
     bool online;
 } radar_stats_t;
 

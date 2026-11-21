@@ -31,6 +31,14 @@ $tests = @(
                    'pico/apps/base_demo/tracker.c');
        Include = @('pico/apps/base_demo',
                    'pico/components/mmwave/include') }
+    @{ Name = 'test_gesture_confirm';
+       Sources = @('pico/tests/test_gesture_confirm.c',
+                   'pico/components/gesture/src/gesture_confirm.c');
+       Include = 'pico/components/gesture/include' }
+    @{ Name = 'test_radar_presence';
+       Sources = @('pico/tests/test_radar_presence.c',
+                   'pico/components/mmwave/src/radar_presence.c');
+       Include = 'pico/components/mmwave/include' }
     @{ Name = 'test_session';
        Sources = @('pico/tests/test_session.c',
                    'pico/components/session/src/session.c');

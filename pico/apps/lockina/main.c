@@ -32,6 +32,7 @@
 #include "event_queue.h"
 #include "feedback.h"
 #include "gesture.h"
+#include "gesture_confirm.h"
 #include "gfx.h"
 #include "gr10_30.h"
 #include "health.h"
@@ -40,6 +41,7 @@
 #include "motion.h"
 #include "persist.h"
 #include "radar.h"
+#include "radar_presence.h"
 #include "reactions.h"
 #include "servo.h"
 #include "session.h"
@@ -312,58 +314,51 @@ static void notify_poll(uint64_t now_us)
 static tracker_t trk;
 static bool tracking_on = true;
 static uint64_t tracking_paused_until_us;
-static uint64_t radar_seen_us;      /* last in-range target */
-static uint64_t radar_motion_us;    /* last in-range moving target */
-static bool radar_ever_seen;
-static bool radar_ever_moved;
+static radar_presence_t rpres;      /* radar_presence.h */
 static bool radar_last_present;     /* answer kept while the radar is blanked */
-/* Per-second radar numbers for the log, to tune the presence rule. */
+/* Totals for the SUMMARY line (NFR20 and the radar drop-out checks). */
 static struct {
-    uint32_t in_zone;     /* reports with a target in the desk zone */
-    uint32_t moving;      /* ...of which moving fast enough to count */
-    int32_t speed_max;    /* fastest |speed| in the zone, cm/s */
-    int32_t zone_x;       /* last in-zone target */
-    int32_t zone_y;
-} radar_diag;
+    uint64_t studying_since_us;  /* 0 = not studying */
+    uint32_t gap_max_ms;    /* longest gap between counted movements */
+    uint32_t drops;         /* radar alone went present -> absent */
+    uint32_t faults_after_move;  /* radar went silent within 2 s of a move */
+    uint64_t last_move_us;  /* head last seen moving */
+} radar_sum;
+#define FAULT_AFTER_MOVE_US  2000000ULL
+
+static radar_presence_cfg_t presence_config(void)
+{
+    radar_presence_cfg_t cfg;
+    cfg.min_range_mm = PRESENCE_MIN_RANGE_MM;
+    cfg.max_range_mm = PRESENCE_MAX_RANGE_MM;
+    cfg.side_margin_mm = PRESENCE_SIDE_MARGIN_MM;
+    cfg.speed_min_cm_s = PRESENCE_SPEED_MIN_CM_S;
+    cfg.still_radius_mm = PRESENCE_STILL_RADIUS_MM;
+    cfg.seen_hold_us = PRESENCE_RADAR_HOLD_MS * 1000ULL;
+    cfg.still_max_us = PRESENCE_STILL_MAX_MS * 1000ULL;
+    cfg.stale_us = PRESENCE_STALE_MS * 1000ULL;
+    cfg.reacquire_mm = PRESENCE_REACQUIRE_MM;
+    cfg.remember_us = PRESENCE_REMEMBER_MS * 1000ULL;
+    return cfg;
+}
 
 static void presence_feed(const ld2450_report_t *report, uint64_t now_us)
 {
-    for (unsigned int i = 0U; i < LD2450_TARGET_COUNT; ++i) {
-        const ld2450_target_t *t = &report->targets[i];
-        int32_t ax = (t->x_mm < 0) ? -t->x_mm : t->x_mm;
-        if (!t->present || (t->y_mm < PRESENCE_MIN_RANGE_MM)
-            || (t->y_mm > PRESENCE_MAX_RANGE_MM)
-            || (ax > (t->y_mm + PRESENCE_SIDE_MARGIN_MM))) {
-            continue;
-        }
-        int32_t speed = (t->speed_cm_s < 0) ? -t->speed_cm_s : t->speed_cm_s;
-        radar_seen_us = now_us;
-        radar_ever_seen = true;
-        ++radar_diag.in_zone;
-        radar_diag.zone_x = t->x_mm;
-        radar_diag.zone_y = t->y_mm;
-        if (speed > radar_diag.speed_max) {
-            radar_diag.speed_max = speed;
-        }
-        if (speed >= PRESENCE_SPEED_MIN_CM_S) {
-            radar_motion_us = now_us;
-            radar_ever_moved = true;
-            ++radar_diag.moving;
+    uint64_t prev_motion_us = rpres.motion_us;
+    radar_presence_feed(&rpres, report, now_us);
+    /* Longest stretch of a study session with no counted movement: how
+     * long the still rule had to carry the person (cap:
+     * PRESENCE_STILL_MAX_MS).
+     */
+    if ((rpres.motion_us != prev_motion_us)
+        && (radar_sum.studying_since_us != 0U)) {
+        uint64_t from = (prev_motion_us > radar_sum.studying_since_us)
+            ? prev_motion_us : radar_sum.studying_since_us;
+        uint32_t gap = (uint32_t)((now_us - from) / 1000U);
+        if (gap > radar_sum.gap_max_ms) {
+            radar_sum.gap_max_ms = gap;
         }
     }
-}
-
-static bool radar_present(uint64_t now_us)
-{
-    bool seen = radar_ever_seen
-        && ((now_us - radar_seen_us) < (PRESENCE_RADAR_HOLD_MS * 1000ULL));
-#if PRESENCE_RADAR_NEEDS_MOTION
-    bool moved = radar_ever_moved
-        && ((now_us - radar_motion_us) < (PRESENCE_MOTION_HOLD_MS * 1000ULL));
-    return seen && moved;
-#else
-    return seen;
-#endif
 }
 
 /* ------------------------------------------------------------ actions */
@@ -410,6 +405,15 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
     }
     if ((actions & SESSION_ACT_CHANGED) != 0U) {
         view.state = session.state;
+        /* A pending window that ends with presence is the same sitting. */
+        if ((session.state != SESSION_STUDYING)
+            && (session.state != SESSION_ABSENCE_PENDING)) {
+            radar_sum.studying_since_us = 0U;
+        } else if (radar_sum.studying_since_us == 0U) {
+            radar_sum.studying_since_us = now_us;
+        } else {
+            /* still studying */
+        }
         view.banner = NULL;
         state_colour(session.state);
         motion_set_allowed(session_motion_allowed(&session));
@@ -423,6 +427,9 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
 }
 
 /* ------------------------------------------------------------ inputs */
+
+static gesture_confirm_t gconfirm;
+static uint32_t gesture_turns;
 
 static bool head_may_turn(void)
 {
@@ -449,38 +456,34 @@ static void handle_gesture(uint16_t mask, uint64_t now_us)
     } else {
         /* other gestures are not used */
     }
+    if (step == 0) {
+        return;
+    }
     /* The sensor fires on ordinary movement, so one gesture is not
-     * enough: the same direction must repeat within GESTURE_CONFIRM_MS.
+     * enough (gesture_confirm.h). It sits on the base beside the head:
+     * anything seen while the head moves or settles may be the head
+     * itself, so that neither turns nor counts toward the next turn.
      */
-    static int32_t run_step;
-    static uint32_t run_count;
-    static uint64_t run_until_us;
-    if (step != 0) {
-        if ((step == run_step) && (now_us < run_until_us)) {
-            ++run_count;
-        } else {
-            run_count = 1U;
-        }
-        run_step = step;
-        run_until_us = now_us + (GESTURE_CONFIRM_MS * 1000ULL);
-        if (run_count < GESTURE_CONFIRM_COUNT) {
-            step = 0;
-        } else {
-            run_count = 0U;
-        }
+    bool head_busy = servo_moving(SERVO_PAN)
+        || (now_us < trk.blank_until_us);
+    uint32_t gap_ms = (gconfirm.last_us == 0U) ? 0U
+        : (uint32_t)((now_us - gconfirm.last_us) / 1000U);
+    gesture_confirm_result_t result = gesture_confirm_feed(
+        &gconfirm, (step < 0) ? -1 : 1, head_busy, now_us);
+    bool turned = false;
+    if ((result == GC_FIRE) && GESTURE_NUDGE_ENABLED && head_may_turn()
+        && motion_track_to(motion_heading() + step)) {
+        turned = true;
+        ++gesture_turns;
+        tracking_paused_until_us = now_us + (GESTURE_PAUSE_MS * 1000ULL);
+        tracker_reset_window(&trk, now_us);
     }
-    /* The sensor is on the base beside the head: anything seen while the
-     * head moves may be the head itself.
-     */
-    if ((step != 0) && GESTURE_NUDGE_ENABLED && head_may_turn()
-        && !servo_moving(SERVO_PAN) && (now_us >= trk.blank_until_us)) {
-        if (motion_track_to(motion_heading() + step)) {
-            tracking_paused_until_us = now_us + (GESTURE_PAUSE_MS * 1000ULL);
-            tracker_reset_window(&trk, now_us);
-            printf("GESTURE %s turn %+" PRId32 " ddeg\n", gesture_name(mask),
-                   step);
-        }
-    }
+    /* One line per left/right gesture, for tuning GESTURE_CONFIRM_*. */
+    printf("GESTURE %s user=%s %s run=%" PRIu32 "/%" PRIu32 " gap_ms=%"
+           PRIu32 "%s\n", gesture_name(mask), gesture_user_name(mask),
+           gesture_confirm_result_name(result), gconfirm.run,
+           gconfirm.cfg.count, gap_ms,
+           turned ? " TURNED" : ((result == GC_FIRE) ? " blocked" : ""));
 }
 
 static void handle_event(const event_t *ev, uint64_t now_us,
@@ -535,10 +538,27 @@ static void handle_event(const event_t *ev, uint64_t now_us,
         printf("CAMERA %s people=%" PRId32 "\n",
                (ev->arg != 0U) ? "person" : "nobody", ev->v1);
         break;
+    case EV_RADAR_FAULT: {
+        /* The fault is posted RADAR_FAULT_MS after the last frame; was
+         * the head moving around the time the radar went silent?
+         */
+        uint64_t silent_us = now_us - (RADAR_FAULT_MS * 1000ULL);
+        bool after_move = (radar_sum.last_move_us != 0U)
+            && ((radar_sum.last_move_us + FAULT_AFTER_MOVE_US) >= silent_us);
+        if (after_move) {
+            ++radar_sum.faults_after_move;
+        }
+        printf("EVENT RADAR_FAULT after_move=%d\n", after_move ? 1 : 0);
+        break;
+    }
+    case EV_RADAR_OK: {
+        radar_stats_t rs = radar_stats();
+        printf("EVENT RADAR_OK faults=%" PRIu32 " fault_ms_max=%" PRIu32
+               "\n", rs.faults, rs.fault_ms_max);
+        break;
+    }
     case EV_LINK_UP:
     case EV_LINK_DOWN:
-    case EV_RADAR_FAULT:
-    case EV_RADAR_OK:
         printf("EVENT %s\n", event_name(ev->type));
         break;
     default:
@@ -582,6 +602,12 @@ int main(void)
 
     tracker_cfg_t trk_cfg = lockina_tracker_cfg();
     tracker_init(&trk, &trk_cfg, time_us_64());
+    gesture_confirm_cfg_t gc_cfg = {GESTURE_CONFIRM_COUNT,
+                                    GESTURE_CONFIRM_MS * 1000ULL,
+                                    GESTURE_MIN_GAP_MS * 1000ULL};
+    gesture_confirm_init(&gconfirm, &gc_cfg);
+    radar_presence_cfg_t rp_cfg = presence_config();
+    radar_presence_init(&rpres, &rp_cfg);
 
     /* FR9: restore XP. The boot erase happens here, before the watchdog. */
     persist_data_t saved;
@@ -632,8 +658,25 @@ int main(void)
         bool moving = servo_moving(SERVO_PAN);
         if (moving) {
             tracker_note_motion(&trk, now_us);
+            radar_sum.last_move_us = now_us;
         }
         bool radar_quiet = !moving && (now_us >= trk.blank_until_us);
+        /* Time the radar was blanked does not count against its hold
+         * timers: a 4 s reaction move used to expire the 3 s "seen"
+         * hold and give a false drop on the first frame after it
+         * (2026-11-18 check.log, 10:04:16).
+         */
+        static uint64_t blank_start_us;   /* 0 = not blanked */
+        if (!radar_quiet) {
+            if (blank_start_us == 0U) {
+                blank_start_us = now_us;
+            }
+        } else if (blank_start_us != 0U) {
+            radar_presence_pause(&rpres, now_us - blank_start_us);
+            blank_start_us = 0U;
+        } else {
+            /* not blanked */
+        }
         ld2450_report_t report;
         tracker_set_head(&trk, servo_angle(SERVO_PAN));
         while (radar_next_report(&report, NULL)) {
@@ -641,6 +684,19 @@ int main(void)
             if (radar_quiet) {
                 presence_feed(&report, now_us);
             }
+#if RADAR_RAW_LOG
+            /* Every report, for replaying presence offline:
+             * R ms quiet x y v p x y v p x y v p (p = present)
+             */
+            printf("R %" PRIu32 " %d", (uint32_t)(now_us / 1000U),
+                   radar_quiet ? 1 : 0);
+            for (unsigned int i = 0U; i < LD2450_TARGET_COUNT; ++i) {
+                const ld2450_target_t *t = &report.targets[i];
+                printf(" %d %d %d %d", t->x_mm, t->y_mm, t->speed_cm_s,
+                       t->present ? 1 : 0);
+            }
+            putchar('\n');
+#endif
         }
 
         /* The XIAO skips camera frames while the head moves. */
@@ -659,7 +715,17 @@ int main(void)
         link_presence_t cam = link_presence(now_us);
         input.source[SESSION_SRC_RADAR].healthy = radar_stats().online;
         if (radar_quiet) {
-            radar_last_present = radar_present(now_us);
+            bool was = radar_last_present;
+            radar_last_present = radar_presence_present(&rpres, now_us);
+            /* NFR20: with the camera covered, each drop is a false AWAY
+             * waiting to happen.
+             */
+            if (was && !radar_last_present && radar_stats().online
+                && (session.state == SESSION_STUDYING)) {
+                ++radar_sum.drops;
+                printf("RADAR drop since_motion_ms=%" PRIu32 "\n",
+                       (uint32_t)((now_us - rpres.motion_us) / 1000U));
+            }
         }
         input.source[SESSION_SRC_RADAR].present = radar_last_present;
         input.source[SESSION_SRC_CAMERA].healthy = link_up() && cam.valid;
@@ -754,14 +820,35 @@ int main(void)
                    session.episode, notify.pending ? "pending" : "none",
                    notify.sent, session.false_pending, ps.log.saves,
                    hs.loop_max_us);
-            printf("RADAR zone=%" PRIu32 " moving=%" PRIu32 " vmax=%" PRId32
-                   " zx=%" PRId32 " zy=%" PRId32 " quiet=%d\n",
-                   radar_diag.in_zone, radar_diag.moving,
-                   radar_diag.speed_max, radar_diag.zone_x, radar_diag.zone_y,
-                   radar_quiet ? 1 : 0);
-            radar_diag.in_zone = 0U;
-            radar_diag.moving = 0U;
-            radar_diag.speed_max = 0;
+            printf("RADAR zone=%" PRIu32 " moving=%" PRIu32 " still=%" PRIu32
+                   " frozen=%" PRIu32 " vmax=%" PRId32 " zx=%" PRId32 " zy=%" PRId32
+                   " anchor=%d ax=%" PRId32 " ay=%" PRId32 " quiet=%d\n",
+                   rpres.in_zone, rpres.moving, rpres.held_still, rpres.frozen,
+                   rpres.speed_max, rpres.zone_x_mm, rpres.zone_y_mm,
+                   rpres.anchored ? 1 : 0, rpres.anchor_x_mm,
+                   rpres.anchor_y_mm, radar_quiet ? 1 : 0);
+            radar_presence_clear_diag(&rpres);
+            /* Once a minute: running totals since boot. The last
+             * SUMMARY line of a run is its result.
+             */
+            static uint32_t status_lines;
+            if ((++status_lines % 60U) == 0U) {
+                radar_stats_t rs = radar_stats();
+                printf("SUMMARY t=%" PRIu32 " radar_faults=%" PRIu32
+                       " faults_after_move=%" PRIu32 " fault_s=%" PRIu32
+                       " fault_ms_max=%" PRIu32 " radar_drops=%" PRIu32
+                       " motion_gap_max_s=%" PRIu32 " gestures=%" PRIu32
+                       " gesture_turns=%" PRIu32 " head_busy=%" PRIu32
+                       " duplicates=%" PRIu32 " runs_expired=%" PRIu32
+                       " false_pending=%" PRIu32 "\n",
+                       (uint32_t)(now_us / 1000000U), rs.faults,
+                       radar_sum.faults_after_move, rs.fault_ms_total / 1000U,
+                       rs.fault_ms_max, radar_sum.drops,
+                       radar_sum.gap_max_ms / 1000U, gconfirm.seen,
+                       gesture_turns, gconfirm.head_busy,
+                       gconfirm.duplicates, gconfirm.expired,
+                       session.false_pending);
+            }
             health_reset_loop_max();
         }
     }

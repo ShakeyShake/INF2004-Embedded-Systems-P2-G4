@@ -76,3 +76,83 @@ triggers were not quantified. Gesture INT remains active low and production
 nudges remain disabled.
 
 Local recording: `logs/olivia_gesture_retest_20261105.log` (gitignored).
+
+## Radar and gesture fixes (2026-11-18)
+
+Firmware: `lockina_main_fast` (time x60; presence, gestures and the radar
+run in real time) unless stated. Numbers come from the `SUMMARY` line
+(totals since boot) and the `GESTURE` / `RADAR` lines. Logs in `logs/`
+(gitignored).
+
+### Before the radar was remounted
+
+| Test | Result | Log |
+| --- | --- | --- |
+| Deliberate double swipes (2 the same way within 3 s) | 8/8 turned the right way, once the hand is lifted on the way back. Swiping back and forth fails: the return stroke reads as the opposite direction | check.log |
+| 30 min normal study, no deliberate gestures | Gesture turns 1 (was 69 in 30 min on 2026-11-13). Radar faults 0 in 53 head moves (was 9). Radar alone dropped the seated person 15 times (old rule: movement in the last 30 s); longest still stretch 211 s | base_nocap.log |
+| Leave with the camera covered | Desk zone empty within 2 s, AWAY 13 s after leaving. No target left at the empty seat | away_cover.log |
+
+### Radar mounting
+
+Tracking ran to a pan limit with either `RADAR_TO_PAN_SIGN`. A head scan
+(new firmware `lockina_head_scan`: head held at 0, +/-15, +/-30 deg while
+the person sits still) gave slope -0.06, -0.08 and -0.15 at 0.5, 0.7 and
+1.3 m: the radar's angle did not follow the head. Walking sideways at
+1.4 m did not move x; squatting moved it by 60 cm. The LD2450 was mounted
+on its side (long edge horizontal), so x measured height. Remounted
+upright as in the datasheet (Figure 6):
+
+| Check | Result | Log |
+| --- | --- | --- |
+| Head scan | slope -0.88, `sign_guess=+1` (matches `RADAR_TO_PAN_SIGN 1`) | remount_check.log |
+| Walk at 1.4 m | centre -13 cm, left +38 cm, right -67 cm (positive x = user's left) | remount_check.log |
+| Stand / squat at 1.1 m | x -10 to -17 cm, unchanged | remount_check.log |
+| Tracking | Follows the person left and right after retuning (deadband 90 mm, period 400 ms, settle 700 ms, follow-up off) | track_fast.log |
+
+### After the remount
+
+| Test | Result | Log |
+| --- | --- | --- |
+| Seated about 6 min, camera covered | 0 radar drops, `false_pending=0`, longest still stretch 45 s held by the still rule | presence_remount5.log |
+| Double swipe, then leave at once, camera covered | First run: AWAY 70 s after the swipe; the LD2450 repeated the last position to the millimetre for 11-18 s after the person left. Fixed (readings frozen for 2.5 s stop counting; never seen while seated). Rerun: AWAY 20 s after the swipe; a frozen head-move ghost 21 cm away was ignored | presence_remount6.log |
+| 30 min normal study, camera uncovered, tracking on | Gesture turns 0 (11 gestures from normal movement, all ignored). Radar faults 0 in 33 tracking moves. Radar drops 0, `false_pending=0`, radar "present" for all 1795 s; the camera lost the person for 20 s in total and the radar covered every one | test2_normal.log |
+
+Known behaviour: the tracker follows the nearest moving target, so while
+typing or writing the head sometimes turns toward the hand (by up to about
+30 deg) and returns within about 10-15 s. `TRACK_CONFIRM_WINDOWS 3`
+reduces this. Place LOCKINA so the head faces the seat when centred; with
+the seat about 45 deg off, tracking sat at its pan limit.
+
+### One hour seated (NFR20)
+
+Firmware `lockina_main` (real time) with `RADAR_RAW_LOG 1`, so every radar
+report is in the log and can be replayed with `tools/presence_replay.c`.
+
+The first three attempts, with the camera covered, each found a way the
+radar alone lost a seated person; each was fixed in `radar_presence.c`
+and covered by a host test:
+
+| Attempt | What went wrong | Fix |
+| --- | --- | --- |
+| test3_hour.log | Something moving 2 m away, then an arm 27 cm from the body, took the anchor; false AWAY after 2 min | A still target at the anchor keeps it; movement elsewhere does not move it |
+| test3_hour2.log | A target 1.8 m away pulled the head 41 deg; the seated person moved about 40 cm in the radar's view and was dropped. The LD2450 target also slid 80 cm away from the person at speed 0 | After a head move the anchor is found again by distance; tracking ignores targets beyond 1.2 m; the anchor moves at most 15 mm per report; a dropped spot is remembered for 20 s |
+| test3_hour3.log | One report without the person, while something moved 1.1 m away, gave that target the anchor; false AWAY after 10 min | A mover takes the anchor only after the anchor has been empty for 1 s |
+
+Final run (camera uncovered, as in normal use):
+
+| Check | Result | Log |
+| --- | --- | --- |
+| 62 min seated (15:55:18-16:57:33) | No false AWAY, `false_pending=0`. Radar "present" for all 3741 s; the camera saw the person 78 % of the time. Radar faults 0, gesture turns 0 (11 gestures from normal movement) | test3_hour4.log |
+| Then camera covered, double swipe, walk out | AWAY 17 s after the swipe | test3_hour4.log |
+
+On coming back the person stood about 1.8 m away, at the edge of the
+1.5 m desk zone, and the state switched between AWAY and RETURNED about
+ten times until they sat down.
+
+The 470 uF capacitor across the radar supply was not fitted; no
+drop-outs were seen without it in about 3 hours of runs.
+
+Found during testing (other areas): the persist log filled on long
+`lockina_main_fast` runs (`free_pages=0`, every later `SAVE ok=0`); the
+pan servo buzzes when turning to the user's left; buttons GP20/GP21 gave
+no events.
