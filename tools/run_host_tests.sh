@@ -47,4 +47,8 @@ run test_olivia_modules -Ipico/include -Ipico/components/xp/include \
 run test_expr_preproc -Ishared/expr_preproc/include \
     shared/expr_preproc/tests/test_expr_preproc.c shared/expr_preproc/src/expr_preproc.c
 
+run test_expr_net -Ishared/expr_net/include \
+    shared/expr_net/tests/test_expr_net.c shared/expr_net/src/expr_net.c \
+    shared/expr_net/src/expr_net_data.c
+
 [ "$failed" -eq 0 ] && echo "All host tests passed." || { echo "$failed host test(s) failed"; exit 1; }
