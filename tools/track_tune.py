@@ -58,7 +58,7 @@ GRID = {
     "follow": [0, 30],
     "arm": [0, 2000, 4000, 6000],
     "settle": [400, 700, 1000],
-    "min_mm": [300, 500],
+    "min_mm": [250, 350, 500],
 }
 # fast + spread both lost every sweep on real logs - kept off. live=0 so a live log
 # replays as raw data (head motion simulated) instead of its recorded decisions

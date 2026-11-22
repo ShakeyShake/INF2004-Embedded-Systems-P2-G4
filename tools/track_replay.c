@@ -81,6 +81,7 @@ int main(int argc, char **argv)
     cfg.settle_us = 250000U; cfg.return_us = 10000000U; cfg.return_enabled = true;
     int32_t deg_s = 90;
     int live = 0;
+    int32_t truth_min_mm = 200;
 
     char line[512];
     long data_start = 0;
@@ -144,6 +145,7 @@ int main(int argc, char **argv)
         else if (!strcmp(key, "arm")) cfg.motion_arm_us = (uint32_t)v * 1000U;
         else if (!strcmp(key, "arm_reports")) cfg.motion_min_reports = (uint32_t)v;
         else if (!strcmp(key, "min_mm")) cfg.min_range_mm = (int32_t)v;
+        else if (!strcmp(key, "truth_min")) truth_min_mm = (int32_t)v;
         else if (!strcmp(key, "speed_min")) cfg.speed_min_cm_s = (int32_t)v;
         else fprintf(stderr, "unknown key %s\n", key);
     }
@@ -211,7 +213,11 @@ int main(int argc, char **argv)
             /* ground truth: where the user really is, regardless of what the tracker does */
             ld2450_target_t tt;
             seg_t *s = &segs[nseg];
-            if (tracker_pick(&cfg, &rep, &tt) && s->n < MAX_TRUTH) {
+            /* own range floor - with the swept min_mm a seat closer than the limit
+             * had no truth, so ignoring the user scored as perfect */
+            tracker_cfg_t truth_cfg = cfg;
+            truth_cfg.min_range_mm = truth_min_mm;
+            if (tracker_pick(&truth_cfg, &rep, &tt) && s->n < MAX_TRUTH) {
                 int32_t b = cfg.radar_sign * tracker_bearing_ddeg(tt.x_mm, tt.y_mm) + cfg.radar_offset_ddeg;
                 if (b > cfg.limit_ddeg) b = cfg.limit_ddeg;
                 if (b < -cfg.limit_ddeg) b = -cfg.limit_ddeg;
