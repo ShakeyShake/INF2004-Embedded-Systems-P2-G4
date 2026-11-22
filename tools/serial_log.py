@@ -16,33 +16,67 @@ import time
 from pathlib import Path
 
 
-def main():
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    out = Path(sys.argv[1])
-    ports = [sys.argv[2]] if len(sys.argv) > 2 else sorted(glob.glob("/dev/cu.usbmodem*"))
-    if not ports:
-        sys.exit("no pico found - is the micro-usb cable plugged into the pico?")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(ports[0], os.O_RDWR | os.O_NOCTTY)
+def find_port(fixed):
+    if fixed:
+        return fixed if os.path.exists(fixed) else None
+    ports = sorted(glob.glob("/dev/cu.usbmodem*"))
+    return ports[0] if ports else None
+
+
+def open_port(port):
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
     attrs = termios.tcgetattr(fd)
     attrs[0] = attrs[1] = attrs[3] = 0
     attrs[2] |= termios.CREAD | termios.CLOCAL
     attrs[4] = attrs[5] = termios.B115200
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
-    print(f"logging {ports[0]} -> {out}   (ctrl-c to stop)\n")
+    return fd
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    out = Path(sys.argv[1])
+    fixed = sys.argv[2] if len(sys.argv) > 2 else None
+    port = find_port(fixed)
+    if not port:
+        sys.exit("no pico found - is the micro-usb cable plugged into the pico?")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd = open_port(port)
+    print(f"logging {port} -> {out}   (ctrl-c to stop)\n")
     with open(out, "a") as f:
         try:
             while True:
-                ready, _, _ = select.select([fd, sys.stdin], [], [], 0.05)
-                if sys.stdin in ready:
-                    typed = sys.stdin.readline()
-                    if typed:
-                        os.write(fd, typed.strip().encode() + b"\r")
-                        f.write(f"> {typed.strip()}\n")
-                if fd not in ready:
+                try:
+                    ready, _, _ = select.select([fd, sys.stdin], [], [], 0.05)
+                    if sys.stdin in ready:
+                        typed = sys.stdin.readline()
+                        if typed:
+                            os.write(fd, typed.strip().encode() + b"\r")
+                            f.write(f"> {typed.strip()}\n")
+                    if fd not in ready:
+                        continue
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    # pico reset or unplugged - usb port vanishes, wait for it to come back
+                    os.close(fd)
+                    msg = "\n--- pico disconnected (reset or unplugged), waiting ---\n"
+                    sys.stdout.write(msg)
+                    f.write(msg)
+                    f.flush()
+                    while True:
+                        time.sleep(0.5)
+                        port = find_port(fixed)
+                        if port:
+                            try:
+                                fd = open_port(port)
+                                break
+                            except OSError:
+                                continue
+                    msg = f"--- reconnected {port} ---\n"
+                    sys.stdout.write(msg)
+                    f.write(msg)
                     continue
-                chunk = os.read(fd, 4096)
                 if not chunk:
                     time.sleep(0.01)
                     continue
@@ -53,7 +87,10 @@ def main():
         except KeyboardInterrupt:
             print(f"\nstopped - saved to {out}")
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

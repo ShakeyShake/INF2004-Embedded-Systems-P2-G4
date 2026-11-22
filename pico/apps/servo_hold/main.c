@@ -65,6 +65,7 @@ int main(void)
     for (;;) {
         uint64_t now_us = time_us_64();
         health_checkin(app_health, now_us);
+        health_poll(now_us);
         buttons_poll(now_us);
         feedback_poll(now_us);
         servo_poll(now_us);
