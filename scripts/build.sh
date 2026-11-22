@@ -16,7 +16,8 @@ case "$test_name" in
     track_tune) target=lockina_track_tune ;;
     head_scan) target=lockina_head_scan ;;
     servo_hold) target=lockina_servo_hold ;;
-    *) echo "unknown target '$test_name' (main|main-fast|reactions|selftest|base|bringup|ui|track_tune|head_scan|servo_hold)" >&2; exit 2 ;;
+    power_soak) target=lockina_power_soak ;;
+    *) echo "unknown target '$test_name' (main|main-fast|reactions|selftest|base|bringup|ui|track_tune|head_scan|servo_hold|power_soak)" >&2; exit 2 ;;
 esac
 
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk 1.5.1 folder}"
