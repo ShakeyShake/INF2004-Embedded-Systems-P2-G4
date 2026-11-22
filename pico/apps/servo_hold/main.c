@@ -44,7 +44,7 @@ static const char *side(int32_t ddeg)
 int main(void)
 {
     stdio_init_all();
-    (void)health_boot();
+    reset_info_t boot = health_boot();
     events_init();
     buttons_init();
     feedback_init();
@@ -89,7 +89,10 @@ int main(void)
 
         if (!announced && (now_us > 2000000ULL)) {
             announced = true;
-            printf("\nSERVO HOLD: %u angles, %u s each. Listen for a hum at"
+            printf("\nBOOT reset=%s boots=%" PRIu32 " watchdog_resets=%" PRIu32
+                   "\n", health_reset_name(boot.reason), boot.boots,
+                   boot.watchdog_resets);
+            printf("SERVO HOLD: %u angles, %u s each. Listen for a hum at"
                    " each one. A = next, B = servo off.\n",
                    (unsigned int)POSITION_COUNT,
                    (unsigned int)(HOLD_US / 1000000ULL));
@@ -121,7 +124,9 @@ int main(void)
             && servo_attached(SERVO_PAN)) {
             printed = true;
             step_end_us = now_us + HOLD_US;
-            printf("HOLD step=%u head=%+" PRId32 " side=%s pulse_us=%u\n",
+            printf("HOLD t_ms=%" PRIu32 " step=%u head=%+" PRId32
+                   " side=%s pulse_us=%u\n",
+                   (uint32_t)(now_us / 1000U),
                    (unsigned int)(step + 1U), positions[step],
                    side(positions[step]),
                    (unsigned int)servo_pulse(SERVO_PAN));
