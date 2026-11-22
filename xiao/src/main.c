@@ -26,6 +26,9 @@ bool telegram_alert_enqueue(uint32_t episode_id);
 #ifdef LOCKINA_TELEGRAM_DIAGNOSTIC
 void telegram_diagnostic_task(void *context);
 #endif
+#ifdef LOCKINA_TLS_PROBE
+void tls_probe_task(void *context);
+#endif
 
 // XIAO ESP32S3 Sense camera pins (Belle)
 static camera_config_t cam_cfg = {
@@ -57,6 +60,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         wifi_event_sta_disconnected_t *e = data;
         printf("Wi-Fi disconnected (reason %d, signal %d dBm), retrying...\n",
                e->reason, e->rssi);
+        telegram_alert_note_wifi_reason((uint8_t)e->reason);
         vTaskDelay(pdMS_TO_TICKS(2000));
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -144,6 +148,11 @@ void app_main(void)
     if (camera_ok) {
         web_start();
     }
+#ifdef LOCKINA_TLS_PROBE
+    if (xTaskCreate(tls_probe_task, "tls_probe", 8192, NULL, 1, NULL) != pdPASS) {
+        puts("TLS_PROBE start failed");
+    }
+#endif
 
     for (;;) {
         printf("Web: %s  free heap %u (PSRAM %u)\n", stream_url,

@@ -151,7 +151,13 @@ static void vision_task(void *arg)
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(VISION_PERIOD_MS));
+        if (xTaskDelayUntil(&wake, pdMS_TO_TICKS(VISION_PERIOD_MS)) == pdFALSE) {
+            /* The cycle overran the period (face + person models can take
+             * about 1.3 s), so DelayUntil did not block and IDLE1 starved the
+             * task watchdog. Block briefly so IDLE1 runs, then re-anchor. */
+            vTaskDelay(pdMS_TO_TICKS(10));
+            wake = xTaskGetTickCount();
+        }
 
         owner_face_tick();
         uint16_t width = 0U;

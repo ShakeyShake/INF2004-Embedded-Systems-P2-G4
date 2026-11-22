@@ -17,6 +17,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "nvs.h"
+#include "sdkconfig.h"
 #include "esp_task_wdt.h"
 #include "jsmn.h"
 #include "camera_access.h"
@@ -32,8 +33,8 @@
 #define REPLY_BYTES 8192U
 #define REPLY_TOKENS 512U
 #define LEDGER_MAGIC 0x4C413031U
-/* lwIP can wait 5 s before sending and 15 s before its first retry. */
-#define CLOCK_SERVER_WAIT_MS 24000U
+/* Limit how long an upload waits for optional clock synchronization. */
+#define CLOCK_SERVER_WAIT_MS 3000U
 #define CLOCK_IDLE_RETRY_US 30000000LL
 #define ALERT_NETWORK_WAIT_US 20000000LL
 typedef struct { uint32_t magic; ll_alert_book_t book; } receipt_store_t;
@@ -70,6 +71,11 @@ static char *reply;
 static jsmntok_t *tokens;
 static uint32_t sends,uncertain;
 static size_t heap_low=SIZE_MAX;
+static volatile uint8_t wifi_last_reason; /* 0 = no disconnect seen since boot */
+void telegram_alert_note_wifi_reason(uint8_t reason)
+{
+    wifi_last_reason = reason;
+}
 static bool network_ready(void)
 {
     esp_netif_t *net=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -139,9 +145,9 @@ void telegram_alert_log_last_result(void)
         return;
     }
     printf("TELEGRAM_LAST episode=%" PRIu32 " status=%u stage=%s error=0x%x"
-           " http=%" PRId32 " photo_bytes=%" PRIu32 " photo_request=%u\n",
+           " http=%" PRId32 " photo_bytes=%" PRIu32 " photo_request=%u wifi_reason=%u\n",
            record.episode, record.status, stages[record.stage], (unsigned)record.error,
-           record.http_status, record.photo_bytes, record.photo_request);
+           record.http_status, record.photo_bytes, record.photo_request, record.reserved);
 }
 
 static void save_alert_diagnostic(const alert_diagnostic_t *record)
@@ -361,14 +367,25 @@ static void alert_worker(void *arg)
         } else if (!wait_for_network()) {
             diagnostic.stage = ALERT_STAGE_NETWORK;
             diagnostic.error = ESP_ERR_TIMEOUT;
+            diagnostic.reserved = wifi_last_reason;
             puts("Telegram: Wi-Fi wait timed out");
         } else {
             diagnostic.stage = ALERT_STAGE_CLOCK;
             diagnostic.error = sync_clock();
-            if (diagnostic.error == ESP_OK) {
-                status=upload(slot,photo_len[slot]>0U,&diagnostic);
-                /* Explicit rejection or missing photo may safely use text fallback. */
-                if(status==LL_NOTIFY_FAILED && photo_len[slot]>0U) status=upload(slot,false,&diagnostic);
+            bool can_upload = diagnostic.error == ESP_OK;
+#ifndef CONFIG_MBEDTLS_HAVE_TIME_DATE
+            /* This build verifies the certificate chain and hostname without a clock. */
+            if (!can_upload) {
+                printf("Telegram: no clock (0x%x), uploading anyway\n",
+                       (unsigned)diagnostic.error);
+                can_upload = true;
+            }
+#endif
+            if (can_upload) {
+                status = upload(slot, photo_len[slot] > 0U, &diagnostic);
+                if (status == LL_NOTIFY_FAILED && photo_len[slot] > 0U) {
+                    status = upload(slot, false, &diagnostic);
+                }
             }
         }
         (void)esp_task_wdt_reset();
