@@ -332,6 +332,9 @@ static void photo_worker(void *arg)
     (void)arg;unsigned slot;
     for(;;) if(xQueueReceive(photo_q,&slot,portMAX_DELAY)==pdTRUE) {
         bool got=camera_snapshot(photos ? photos+slot*PHOTO_BYTES : NULL,PHOTO_BYTES,&photo_len[slot]);
+        /* FR27: the alert photo is also the web page's "last photo". */
+        if(got && !last_capture_store(photos+slot*PHOTO_BYTES,photo_len[slot]))
+            puts("Telegram: photo not copied to /last.jpg (browser busy)");
         printf("Telegram: episode %" PRIu32 " photo=%s bytes=%u\n",store.book.entry[slot].progress.episode_id,got ? "ready" : "unavailable",(unsigned)photo_len[slot]);
         (void)xQueueSend(send_q,&slot,portMAX_DELAY);
     }

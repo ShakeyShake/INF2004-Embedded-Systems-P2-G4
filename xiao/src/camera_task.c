@@ -191,6 +191,19 @@ void last_capture_put(void)
     xSemaphoreGive(last_lock);
 }
 
+bool last_capture_store(const uint8_t *jpeg, size_t length)
+{
+    if ((jpeg == NULL) || (length == 0U) || (length > LAST_CAPTURE_BYTES)
+        || (last_buf == NULL) || (last_lock == NULL)
+        || (xSemaphoreTake(last_lock, pdMS_TO_TICKS(1000)) != pdTRUE)) {
+        return false;
+    }
+    memcpy(last_buf, jpeg, length);
+    last_len = length;
+    xSemaphoreGive(last_lock);
+    return true;
+}
+
 void camera_start(void)
 {
     /* Allocated once at start-up (NFR13). */

@@ -1,6 +1,6 @@
 /* Web pages, from Belle's camera test: / (live view), /capture (one new
- * photo), :81/stream (MJPEG), plus /last.jpg (the last photo the Pico
- * asked for).
+ * photo), :81/stream (MJPEG), plus /last.jpg (the last absence-alert
+ * photo, or the last one a test app asked for).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +32,7 @@ static esp_err_t index_handler(httpd_req_t *req)
         "<div id=w><img id=s><canvas id=c></canvas></div>"
         "<p id=i></p>"
         "<p><a href='/capture'>Take photo</a> | "
-        "<a href='/last.jpg'>Last photo from the Pico</a> | "
+        "<a href='/last.jpg'>Last alert photo</a> | "
         "<a href='/presence'>Presence (JSON)</a> | "
         "<a href='/expr'>Expressions</a></p>"
         "<script>s.src=location.protocol+'//'+location.hostname+':81/stream';"
@@ -68,14 +68,16 @@ static esp_err_t capture_handler(httpd_req_t *req)
     free(jpeg);return result;
 }
 
-/* "/last.jpg" : the last photo taken for a Pico CAPTURE_REQ */
+/* "/last.jpg" : the last photo the system took - the absence alert photo,
+ * or a Pico CAPTURE_REQ in the test apps
+ */
 static esp_err_t last_handler(httpd_req_t *req)
 {
     const uint8_t *data = NULL;
     size_t length = 0U;
     if (!last_capture_get(&data, &length, 2000U)) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND,
-                            "No photo yet: touch the sensor first");
+                            "No photo yet: one is taken when an absence alert is sent");
         return ESP_FAIL;
     }
     httpd_resp_set_type(req, "image/jpeg");
