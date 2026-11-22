@@ -4,7 +4,8 @@
 /* append-only record log over raw flash pages - pure logic, flash goes through
  * the ops table so the host tests can run it on a ram fake.
  * newest record = highest seq, wherever it sits. torn pages fail the crc and get skipped.
- * saves never erase. only plog_maintain erases - call it at BOOT / IDLE_END only,
+ * saves never erase. plog_maintain erases ahead at BOOT / IDLE_END, plog_top_up
+ * erases one sector mid-session when the free pages run low.
  * one sector stalls the whole rp2040 for ~34 ms (P7).
  */
 
@@ -77,6 +78,12 @@ bool plog_mount(plog_t *log, const plog_flash_t *flash, uint32_t sectors,
  * never touches the sector holding the newest record. returns sectors erased
  */
 uint32_t plog_maintain(plog_t *log, uint32_t erase_ahead, uint32_t max_erases);
+
+/* mid-session top-up: one sector erased only once free pages <= low_free_pages.
+ * long sessions never hit IDLE_END, so without this the 65th save in a
+ * sitting failed with save_no_space. returns sectors erased (0 or 1)
+ */
+uint32_t plog_top_up(plog_t *log, uint32_t low_free_pages, uint32_t erase_ahead);
 
 bool plog_save(plog_t *log, const persist_data_t *data);
 

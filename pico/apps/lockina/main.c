@@ -782,6 +782,18 @@ int main(void)
         servo_poll(now_us);
         feedback_poll(now_us);
         display_poll(now_us);
+        /* long sittings never reach IDLE_END, so the erased pages ran out
+         * after 64 saves. top up here with the head still - 34 ms stall
+         */
+        if (!servo_any_moving()) {
+            uint32_t topped = persist_top_up();
+            if (topped > 0U) {
+                persist_stats_t st = persist_stats();
+                printf("TOPUP erased=%" PRIu32 " erase_us=%" PRIu32
+                       " free_pages=%" PRIu32 "\n", topped,
+                       st.last_erase_us, st.free_pages);
+            }
+        }
         health_poll(now_us);
 
         if (now_us >= next_status_us) {

@@ -136,6 +136,10 @@
 #define PERSIST_SECTORS          16U
 #define PERSIST_ERASE_AHEAD      4U    /* sectors pre-erased at BOOT / IDLE_END = 64 saves */
 #define PERSIST_SAVE_EVERY_XP    10U   /* periodic save every 10 min of study */
+/* top up mid-session at one sector left (16 saves). 34 ms with interrupts
+ * off is under one radar frame gap - the 32-byte uart fifo holds a frame
+ */
+#define PERSIST_LOW_FREE_PAGES   16U
 
 /* ---- Logic-analyser markers ---------------------------------------- */
 #define MARKER_A_PIN             1U

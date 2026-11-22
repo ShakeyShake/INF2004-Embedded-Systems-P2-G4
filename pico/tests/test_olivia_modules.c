@@ -177,6 +177,28 @@ static void test_persist(void)
     flash_mem[(log.newest_page * PLOG_PAGE_SIZE) + 13U] ^= 0x01U;
     assert(plog_mount(&log, &fake, SECTORS, &out) && out.xp == keep - 1U);
 
+    /* long sitting, no IDLE_END: top-up alone keeps every save landing.
+     * before plog_top_up the 65th save failed with save_no_space
+     */
+    memset(flash_mem, 0xFF, sizeof flash_mem);
+    (void)plog_mount(&log, &fake, SECTORS, &out);
+    (void)plog_maintain(&log, PERSIST_ERASE_AHEAD, PERSIST_ERASE_AHEAD);
+    for (uint32_t i = 1U; i <= 2000U; ++i) {
+        uint32_t newest_sector = log.newest_page / PLOG_PAGES_PER_SECTOR;
+        uint32_t before = erase_count[newest_sector];
+        uint32_t topped = plog_top_up(&log, PERSIST_LOW_FREE_PAGES,
+                                      PERSIST_ERASE_AHEAD);
+        assert(topped <= 1U);
+        assert(!log.have_newest || (erase_count[newest_sector] == before));
+        assert(plog_free_pages(&log) > PERSIST_LOW_FREE_PAGES);
+        d = rec(i);
+        assert(plog_save(&log, &d));
+    }
+    assert(log.stats.save_no_space == 0U);
+    assert(plog_mount(&log, &fake, SECTORS, &out) && out.xp == 2000U);
+    /* plenty of room: no erase */
+    assert(plog_top_up(&log, 0U, PERSIST_ERASE_AHEAD) == 0U);
+
     /* crc sanity: standard check value */
     assert(plog_crc32((const uint8_t *)"123456789", 9U) == 0xCBF43926UL);
     puts("persist ok");
