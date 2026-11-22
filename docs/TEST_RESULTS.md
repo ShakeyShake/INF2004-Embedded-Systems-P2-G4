@@ -167,3 +167,20 @@ no events.
 | Persist log full on long runs | Fixed: `persist_top_up` erases one sector mid-session at 16 free pages. Host test: 2000 saves without an IDLE_END, all land. 15 saves in a short fast run, all ok | final_fast.log |
 | Camera expressions end to end | Big smile: `EXPRESSION happy ... REACTED` twice, back to neutral between. Frown: not detected (upset is the weak class) | final_fast.log |
 
+## Belle's camera and web checks (2026-11-23)
+
+XIAO built and flashed from `main` (1133e30); the Pico was running
+`lockina_main_fast` in a session. Both consoles logged at once over USB.
+The room was dark (about 05:00), camera facing the seated person. Logs
+and pictures are in `logs/belle-2026-11-23/`.
+
+| Check | Result | Log |
+| --- | --- | --- |
+| FR10: PRESENCE once per second | PASS. 297 vision cycles in 318 s: median 1.000 s apart, longest 3.0 s, 17 gaps over 1.5 s. Every longer gap falls at the same seconds each minute, on a main-fast level-up or 30-minute cue reaction move (vision skips while the head moves); at normal time those come once an hour and every 30 min. Pico: `cam=off` 0 of 315 s, link up throughout, 0 CRC errors, 0 retries. Planned 10 min; stopped after 5 min 18 s when the hotspot and both USB links dropped | fr10_xiao.log, fr10_pico.log |
+| Camera hit rate in a dark room | 33 % of cycles had a person box; camera presence changed 6 times in 5 min. The radar covered every gap and the session stayed in studying | fr10_xiao.log, fr10_pico.log |
+| FR27: web pages on the hotspot | PASS. `/` 200 in 221 ms (live view with boxes), `:81/stream` MJPEG about 5 fps (53 frames in 10 s), `/capture` 640x480 JPEG in 286 ms, `/presence` valid JSON. The stream was open during the FR10 run without losing vision cycles | root.html, capture.jpg, stream_frame.jpg, presence.json |
+| FR27: `/last.jpg` | NOT TESTED. Returns 404 "No photo yet", which is right: `lockina_main` never sends CAPTURE_REQ. Needs the photo on AWAY (FR18) | |
+
+Note for NFR11: the longest PRESENCE gap (3.0 s, during a reaction move)
+sits at the 3 s limit without any Telegram traffic.
+
