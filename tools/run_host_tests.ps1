@@ -58,6 +58,11 @@ $tests = @(
        Sources = @('shared/expr_preproc/tests/test_expr_preproc.c',
                    'shared/expr_preproc/src/expr_preproc.c');
        Include = 'shared/expr_preproc/include' }
+    @{ Name = 'test_expr_net';
+       Sources = @('shared/expr_net/tests/test_expr_net.c',
+                   'shared/expr_net/src/expr_net.c',
+                   'shared/expr_net/src/expr_net_data.c');
+       Include = 'shared/expr_net/include' }
 )
 
 $failed = 0

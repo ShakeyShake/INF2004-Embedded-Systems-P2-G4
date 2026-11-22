@@ -326,6 +326,9 @@ int main(void)
     assert(strcmp(ll_type_name(LL_PRESENCE), "PRESENCE") == 0);
     assert(!ll_type_needs_ack(LL_PRESENCE));
     assert(LL_PRESENCE_LEN <= LL_MAX_PAYLOAD);
+    assert(strcmp(ll_type_name(LL_EXPRESSION), "EXPRESSION") == 0);
+    assert(!ll_type_needs_ack(LL_EXPRESSION));
+    assert(LL_EXPRESSION_LEN <= LL_MAX_PAYLOAD);
     puts("lockina_link tests passed.");
     return 0;
 }

@@ -188,6 +188,14 @@ uint32_t plog_maintain(plog_t *log, uint32_t erase_ahead, uint32_t max_erases)
     return erased;
 }
 
+uint32_t plog_top_up(plog_t *log, uint32_t low_free_pages, uint32_t erase_ahead)
+{
+    if (log->free_pages > low_free_pages) {
+        return 0U;
+    }
+    return plog_maintain(log, erase_ahead, 1U);
+}
+
 bool plog_save(plog_t *log, const persist_data_t *data)
 {
     static uint8_t page_buf[PLOG_PAGE_SIZE];

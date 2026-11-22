@@ -117,6 +117,44 @@ void vision_start(void);
 /* Copy of the latest result, for the web page. */
 presence_t presence_get(void);
 
+/* Expression reaction (expression.c, Olivia Lam). runs inside the vision
+ * cycle on the same frame. steady label = `need` of the last `of` cycles
+ */
+#define EXPR_STEADY_MAX   8U
+#define EXPR_STEADY_NEED  2U   /* about 2-3 s of an obvious face at 1 Hz */
+#define EXPR_STEADY_OF    3U
+#define EXPR_CROP_BYTES   (96U * 96U)
+
+typedef struct {
+    bool face;
+    uint8_t label;        /* this cycle, after the margins (0 happy, 1 neutral, 2 upset) */
+    uint8_t stable;       /* after the steadiness vote - what the Pico reacts to */
+    int8_t score[3];      /* raw model outputs */
+    int8_t d_happy;       /* happy minus neutral, compare with margin_happy */
+    int8_t d_upset;
+    uint8_t box[4];       /* face, % of frame */
+    int32_t margin_happy;
+    int32_t margin_upset;
+    uint8_t need;
+    uint8_t of;
+    uint32_t frames;
+    uint32_t faces;
+    uint32_t last_ms;
+} expression_t;
+
+/* expression.c -> link_task: the latest result only (length 1) */
+extern QueueHandle_t expression_q;
+
+void expression_init(void);
+void expression_process(const uint8_t *jpeg, size_t jpeg_len,
+                        const uint16_t *half, uint16_t width, uint16_t height);
+expression_t expression_get(void);
+/* last 96x96 grey crop the model saw. false if no face yet */
+bool expression_crop_copy(uint8_t out[EXPR_CROP_BYTES]);
+void expression_set(int32_t margin_happy, int32_t margin_upset, uint32_t need,
+                    uint32_t of);
+const char *expression_name(uint8_t label);
+
 void web_start(void);
 
 #endif

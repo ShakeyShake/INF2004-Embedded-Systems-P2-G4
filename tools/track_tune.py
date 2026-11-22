@@ -48,15 +48,17 @@ STEP_TEXT = {
 STEP_ORDER = list(STEP_TEXT)
 
 GRID = {
-    # seated at 50-75 cm the radar point wanders ~40 deg across the body (record1),
-    # so the useful range is big deadbands and long windows
-    "deadband": [100, 150],       # only used when deadband_mm is 0
-    "deadband_mm": [0, 100, 130, 160, 200],
-    "deadband_min": [50, 80],
-    "confirm": [2, 3, 4],
-    "period": [500, 700, 1000],
-    "gate": [0, 100, 150],
-    "follow": [0, 30, 50],
+    # radar on the head (2026-11-13 onwards): arming + settle decide most of it
+    "deadband": [150],            # only used when deadband_mm is 0
+    "deadband_mm": [60, 90, 130],
+    "deadband_min": [50],
+    "confirm": [2, 3],
+    "period": [400, 700],
+    "gate": [0, 100],
+    "follow": [0, 30],
+    "arm": [0, 2000, 4000, 6000],
+    "settle": [400, 700, 1000],
+    "min_mm": [250, 350, 500],
 }
 # fast + spread both lost every sweep on real logs - kept off. live=0 so a live log
 # replays as raw data (head motion simulated) instead of its recorded decisions
@@ -71,7 +73,7 @@ def build():
     cc = os.environ.get("CC", "cc")
     subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-I", str(ROOT / "pico/apps/base_demo"),
                     "-I", str(ROOT / "pico/components/mmwave/include"),
-                    *map(str, srcs), "-o", str(BIN)], check=True)
+                    *map(str, srcs), "-o", str(BIN), "-lm"], check=True)
 
 
 def check_log(log):
@@ -171,6 +173,9 @@ def cmd_sweep(logs):
     print(f"  #define TRACK_DEADBAND_DDEG      {best['deadband']}")
     print(f"  #define TRACK_CONFIRM_WINDOWS    {best['confirm']}U")
     print(f"  #define TRACK_PERIOD_MS          {best['period']}U")
+    print(f"  #define TRACK_MOTION_ARM_MS      {best['arm']}U")
+    print(f"  #define SETTLE_MS                {best['settle']}U")
+    print(f"  #define MIN_RANGE_MM             {best['min_mm']}")
     print(f"  #define TRACK_DEADBAND_MM        {best['deadband_mm']}")
     print(f"  #define TRACK_DEADBAND_MIN_DDEG  {best['deadband_min']}")
     print(f"  #define TRACK_GATE_DDEG          {best['gate']}")
@@ -260,7 +265,7 @@ def cmd_synth(out):
             ("walk_away", 20, None, 0), ("return", 25, 0, 0.8)]
     lines = ["C mode=record deadband=100 confirm=2 period=500 min_samples=4 settle=250 "
              "fast=0 spread=0 gate=0 lock=0 sign=1 offset=0 limit=300 min_mm=300 "
-             "max_mm=2500 speed_min=5 return=10000 return_on=1 deg_s=90"]
+             "max_mm=2500 speed_min=5 return=10000 return_on=1 deg_s=90 on_head=0"]
     t, prev = 1000, 0.0
     import math
     for idx, (name, secs, deg, jitter) in enumerate(plan):
@@ -275,7 +280,8 @@ def cmd_synth(out):
                     d += rnd.choice([-15, 15])                   # leaning / arm out
                 y = 700 + rnd.randint(-30, 30)
                 x = int(y * math.tan(math.radians(d)))
-                tgt.append((x, y, rnd.choice([0, 0, 0, 12]), 1))
+                moving_now = frac < 1.0 and deg != prev
+                tgt.append((x, y, 30 if moving_now else rnd.choice([0, 0, 0, 12]), 1))
             if rnd.random() < 0.1:                                # someone walking behind
                 tgt.append((rnd.randint(-900, 900), 2000, 60, 1))
             tgt += [(0, 0, 0, 0)] * (3 - len(tgt))

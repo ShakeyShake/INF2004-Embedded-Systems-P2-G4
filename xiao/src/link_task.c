@@ -150,6 +150,19 @@ static void presence_poll(void)
     (void)ll_link_send(&link, LL_PRESENCE, 0U, payload, sizeof(payload));
 }
 
+/* Forwards the latest expression (best effort, once per vision cycle). */
+static void expression_poll(void)
+{
+    expression_t e;
+    if ((expression_q == NULL) || (xQueueReceive(expression_q, &e, 0) != pdTRUE)) {
+        return;
+    }
+    const uint8_t payload[LL_EXPRESSION_LEN] = {
+        e.face ? 1U : 0U, e.label, e.stable, (uint8_t)e.d_happy, (uint8_t)e.d_upset
+    };
+    (void)ll_link_send(&link, LL_EXPRESSION, 0U, payload, sizeof(payload));
+}
+
 /* Sends preview frames while the UART backlog is small. Never waits. */
 static void thumb_poll(uint64_t now)
 {
@@ -222,6 +235,7 @@ static void link_task(void *arg)
         }
         if (ll_link_is_up(&link)) {
             presence_poll();
+            expression_poll();
             thumb_poll(now);
         }
         bool up = ll_link_is_up(&link);

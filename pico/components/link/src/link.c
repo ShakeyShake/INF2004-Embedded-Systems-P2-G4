@@ -99,6 +99,22 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
         presence.at_us = ll.now_us;
         break;
     }
+    case LL_EXPRESSION: {
+        static uint8_t expr_stable = LL_EXPR_NEUTRAL;
+        if ((frame->len < LL_EXPRESSION_LEN) || (frame->payload[1] > LL_EXPR_UPSET)
+            || (frame->payload[2] > LL_EXPR_UPSET)) {
+            break;
+        }
+        uint8_t stable = frame->payload[2];
+        if (stable != expr_stable) {
+            int32_t lead = (stable == LL_EXPR_UPSET) ? (int32_t)(int8_t)frame->payload[4]
+                                                     : (int32_t)(int8_t)frame->payload[3];
+            (void)events_post_simple(EV_EXPRESSION, stable,
+                                     (int32_t)frame->payload[0], lead, ll.now_us);
+            expr_stable = stable;
+        }
+        break;
+    }
     case LL_THUMB_DATA: {
         uint16_t pixels[LL_THUMB_PER_FRAME];
         uint8_t count = 0U;

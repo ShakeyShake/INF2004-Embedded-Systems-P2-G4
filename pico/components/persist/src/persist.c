@@ -97,6 +97,14 @@ uint32_t persist_idle_maintenance(void)
     return plog_maintain(&log_state, PERSIST_ERASE_AHEAD, PERSIST_ERASE_AHEAD);
 }
 
+uint32_t persist_top_up(void)
+{
+    if (!stats.enabled) {
+        return 0U;
+    }
+    return plog_top_up(&log_state, PERSIST_LOW_FREE_PAGES, PERSIST_ERASE_AHEAD);
+}
+
 persist_stats_t persist_stats(void)
 {
     stats.free_pages = plog_free_pages(&log_state);

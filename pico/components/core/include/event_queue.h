@@ -32,6 +32,9 @@ typedef enum {
                             v1 = people. Posted only when arg changes */
     EV_NOTIFY_STATUS,    /* XIAO Telegram alert: arg = 0 queued, 1 sent,
                             2 failed; v1 = absence episode */
+    EV_EXPRESSION,       /* XIAO camera: arg = steady label (LL_EXPR_*),
+                            v1 = face seen, v2 = that label's lead over
+                            neutral. Posted only when the label changes */
     EV_COUNT
 } event_type_t;
 

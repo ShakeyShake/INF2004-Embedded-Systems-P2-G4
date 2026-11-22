@@ -144,6 +144,13 @@ target_include_directories(lockina_track_tune PRIVATE ${LOCKINA_ROOT}/apps/base_
 
 # radar-on-head check: holds the head at fixed angles, logs where the radar
 # sees a seated person (radar and gesture, 2026-11-18)
+# P8's moves with the pico measuring its own supply - no multimeter (Olivia Lam)
+lockina_add_app(lockina_power_soak ${LOCKINA_ROOT}/apps/power_soak/main.c)
+target_link_libraries(lockina_power_soak hardware_adc)
+
+# holds the pan servo at fixed angles to find the buzz (Olivia Lam)
+lockina_add_app(lockina_servo_hold ${LOCKINA_ROOT}/apps/servo_hold/main.c)
+
 lockina_add_app(lockina_head_scan
     ${LOCKINA_ROOT}/apps/head_scan/main.c
     ${LOCKINA_ROOT}/apps/base_demo/tracker.c

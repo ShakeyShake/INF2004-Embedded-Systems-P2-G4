@@ -3926,6 +3926,29 @@ CONFIG_JD_USE_ROM=y
 # end of JPEG Decoder
 
 #
+# models: human_face_detect
+#
+# default:
+CONFIG_FLASH_HUMAN_FACE_DETECT_MSRMNP_S8_V1=y
+# default:
+# CONFIG_FLASH_ESPDET_PICO_224_224_FACE is not set
+# default:
+# CONFIG_FLASH_ESPDET_PICO_416_416_FACE is not set
+# default:
+CONFIG_HUMAN_FACE_DETECT_MSRMNP_S8_V1=y
+# default:
+CONFIG_DEFAULT_HUMAN_FACE_DETECT_MODEL=0
+# default:
+CONFIG_HUMAN_FACE_DETECT_MODEL_IN_FLASH_RODATA=y
+# default:
+# CONFIG_HUMAN_FACE_DETECT_MODEL_IN_FLASH_PARTITION is not set
+# default:
+# CONFIG_HUMAN_FACE_DETECT_MODEL_IN_SDCARD is not set
+# default:
+CONFIG_HUMAN_FACE_DETECT_MODEL_LOCATION=0
+# end of models: human_face_detect
+
+#
 # jsmn
 #
 # default:
