@@ -156,3 +156,14 @@ Found during testing (other areas): the persist log filled on long
 `lockina_main_fast` runs (`free_pages=0`, every later `SAVE ok=0`); the
 pan servo buzzes when turning to the user's left; buttons GP20/GP21 gave
 no events.
+
+## Olivia's checks after the remount (2026-11-22)
+
+| Check | Result | Log |
+| --- | --- | --- |
+| Buttons A/B, selftest S3 | PASS, 3 presses each, 0 bounces - the earlier "no events" was not reproduced | selftest_s3.log |
+| Servo buzz on the left | Gone. A cable at the robot's right side pulled at full turn (also cut the radar out at the left limit). Given slack: no hum at any angle from 45° left to 45° right, head holds position with the servo off | servo_hold3.log |
+| 200 servo moves, no multimeter (`lockina_power_soak` reads VSYS on ADC3) | PASS: 0 radar faults in 2423 frames, VSYS 4.59 V idle, lowest 4.42 V (dip 0.13 V), servo V+ about 4.32 V. Laptop USB starts low - a power bank should do better | power_soak.log |
+| Persist log full on long runs | Fixed: `persist_top_up` erases one sector mid-session at 16 free pages. Host test: 2000 saves without an IDLE_END, all land. 15 saves in a short fast run, all ok | final_fast.log |
+| Camera expressions end to end | Big smile: `EXPRESSION happy ... REACTED` twice, back to neutral between. Frown: not detected (upset is the weak class) | final_fast.log |
+

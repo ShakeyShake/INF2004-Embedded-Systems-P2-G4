@@ -107,3 +107,14 @@ Seated at 45–75 cm, the radar's reported point spreads over about 40° even wh
 | live3 | distance 13 cm | | | | | redo with the servo fixed in place |
 
 On a synthetic recording (`track_tune.py synth`), the original settings cost 36: the shifts landed 7–9° short, and the head took 17 s to return to centre. The start values cost 6.6, with every shift within 1°. Real recordings decide the final numbers.
+
+### Seated retune (2026-11-22, radar on the head, new mount)
+
+Seated at the real desk distance the radar reads the user at 25-60 cm and at 0-8 cm/s. With `MIN_RANGE_MM 500` and `TRACK_MOTION_ARM_MS 4000` the tracker ignored her while typing or leaning, and after the first move the head froze about 30° off.
+
+| Settings | seat1 + seat2 cost |
+| --- | --- |
+| Before (500 mm floor, 4 s arming, gate 10°, 90 mm deadband) | 303 |
+| **Chosen**: 250 mm floor, arming off, gate off, 130 mm deadband, 400 ms / 700 ms settle | **118** |
+
+Live check (`live_seat2.log`, tracking on): every shift followed and ended within 4° of the user, 4-7 s after the step began (includes moving the chair). Still and typing: 0 moves. Fidgeting (leaning, stretching): 5 moves, accepted. `tools/track_replay.c` now scores against its own 200 mm floor, so a swept `min_mm` can no longer hide the user and look perfect.
