@@ -24,6 +24,7 @@
  */
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "pico/stdlib.h"
 
@@ -51,6 +52,8 @@
 #include "xp.h"
 
 #include "expression_images.h"
+#include "final_art.h"
+#include "hardware/gpio.h"
 #include "extra_session_images.h"
 #include "bonus_preview_images.h"
 #include "session_images.h"
@@ -76,19 +79,6 @@ typedef enum {
 } expr_t;
 
 typedef struct {
-    const uint16_t *image;
-    uint16_t xp_x;
-    uint16_t level_x;
-} expr_view_t;
-
-/* Number positions measured off Olivia Lam's artwork (reactions demo). */
-static const expr_view_t expr_views[EXPR_COUNT] = {
-    [EXPR_HAPPY] = {expr_happy_image, 130U, 157U},
-    [EXPR_NEUTRAL] = {expr_neutral_image, 134U, 160U},
-    [EXPR_UPSET] = {expr_upset_image, 134U, 160U},
-};
-
-typedef struct {
     session_state_t state;
     expr_t expr;
     const uint16_t *banner;     /* level-up / milestone picture, or NULL */
@@ -102,38 +92,38 @@ static uint64_t banner_until_us;
 static uint64_t expr_until_us;
 static uint64_t label_until_us;
 
-static const uint8_t digit_rows[10][7] = {
-    {14U, 17U, 19U, 21U, 25U, 17U, 14U}, {4U, 12U, 4U, 4U, 4U, 4U, 14U},
-    {14U, 17U, 1U, 2U, 4U, 8U, 31U},     {30U, 1U, 1U, 14U, 1U, 1U, 30U},
-    {2U, 6U, 10U, 18U, 31U, 2U, 2U},     {31U, 16U, 16U, 30U, 1U, 1U, 30U},
-    {14U, 16U, 16U, 30U, 17U, 17U, 14U}, {31U, 1U, 2U, 4U, 8U, 8U, 8U},
-    {14U, 17U, 17U, 14U, 17U, 17U, 14U}, {14U, 17U, 17U, 15U, 1U, 1U, 14U}
-};
+/* Idle setup is separate from the study controller. A hold still ends a session. */
+enum { SETUP_OFF, SETUP_MENU, SETUP_REPLACE, SETUP_ENROL };
+static unsigned setup_mode;
+static uint64_t setup_deadline;
+static uint8_t previous_identity;
+static uint64_t touch_edge_us;
+static uint32_t touch_token;
+static uint32_t rendered_token[DISPLAY_STRIPS];
+static bool touch_waiting,touch_first;
+static uint32_t touch_mask,touch_first_us;
+static uint32_t touch_trials,touch_max_us;
 
-static void draw_number(uint16_t *pixels, uint16_t y0, uint16_t rows,
-                        uint32_t x, uint32_t y, uint32_t value)
+static void centre_text(gfx_strip_t *strip,int y,const char *text,int scale,uint16_t colour)
 {
-    char text[11];
-    int len = snprintf(text, sizeof text, "%" PRIu32, value);
-    /* 4+ digits overflow the xp box at scale 3 */
-    uint32_t s = (len > 3) ? 2U : 3U;
-    if (len > 3) {
-        y += 3U;
-    }
-    for (int i = 0; i < len; ++i, x += 6U * s) {
-        const uint8_t *glyph = digit_rows[text[i] - '0'];
-        for (uint32_t dy = 0U; dy < (7U * s); ++dy) {
-            uint32_t sy = y + dy;
-            if ((sy < y0) || (sy >= ((uint32_t)y0 + rows))) {
-                continue;
-            }
-            uint8_t bits = glyph[dy / s];
-            for (uint32_t dx = 0U; dx < (5U * s); ++dx) {
-                if (((x + dx) < DISPLAY_WIDTH)
-                    && ((bits & (1U << (4U - (dx / s)))) != 0U)) {
-                    pixels[((sy - y0) * DISPLAY_WIDTH) + x + dx] = DIGIT_COLOUR;
-                }
-            }
+    size_t n=strlen(text);
+    int x=(240-(int)n*6*scale)/2;
+    (void)gfx_text(strip,x<0 ? 0 : x,y,text,colour,scale);
+}
+static void touch_sent(uint16_t strip,uint64_t now_us,void *ctx)
+{
+    (void)ctx;
+    if(touch_waiting && rendered_token[strip]==touch_token && now_us>=touch_edge_us) {
+        uint32_t elapsed=(uint32_t)(now_us-touch_edge_us);
+        touch_mask|=1U<<strip;
+        if(!touch_first) {touch_first=true;touch_first_us=elapsed;}
+        if(touch_mask==DISPLAY_ALL_STRIPS) {
+            if(elapsed>touch_max_us) touch_max_us=elapsed;
+            ++touch_trials;touch_waiting=false;
+            printf("UI_LATENCY trial=%" PRIu32 " first_visible_us=%" PRIu32
+                   " full_us=%" PRIu32 " max_full_us=%" PRIu32 " pass=%d\n",
+                   touch_trials,touch_first_us,elapsed,touch_max_us,elapsed<=200000U ? 1 : 0);
+            gpio_put(1U,0U);
         }
     }
 }
@@ -143,6 +133,7 @@ static const uint16_t *state_image(const view_t *v)
 {
     switch (v->state) {
     case SESSION_WAITING:   return hello_image;
+    case SESSION_ABSENCE_PENDING: return NULL;
     case SESSION_AWAY:      return paused_image;
     case SESSION_SUSPENDED: return paused_image;
     case SESSION_RETURNED:  return resume_image;
@@ -151,34 +142,66 @@ static const uint16_t *state_image(const view_t *v)
     }
 }
 
-static void render(uint16_t *pixels, uint16_t y0, uint16_t rows, void *ctx)
+static void render(uint16_t *pixels,uint16_t y0,uint16_t rows,void *ctx)
 {
-    const view_t *v = (const view_t *)ctx;
-    const uint16_t *image = state_image(v);
-    bool numbers = (image == NULL);
-    const expr_view_t *ev = &expr_views[v->expr];
-
-    if (numbers) {
-        image = ev->image;
+    const view_t *v=(const view_t *)ctx;
+    const uint16_t *image=state_image(v);
+    const final_art_t *art=NULL;
+    bool numbers=false;
+    if(v->state==SESSION_ABSENCE_PENDING) art=&art_pending;
+    else if(v->state==SESSION_SUSPENDED) art=&art_fault;
+    else if(image==NULL) {
+        numbers=true;
+        unsigned stage=ll_pet_stage(v->shown_level);
+        if(stage==0U) {
+            if(v->expr==EXPR_HAPPY) image=expr_happy_image;
+            else if(v->expr==EXPR_UPSET) image=expr_upset_image;
+            else art=&art_stage1_neutral;
+        } else if(stage==1U) {
+            art=v->expr==EXPR_HAPPY ? &art_stage2_happy :
+                (v->expr==EXPR_UPSET ? &art_stage2_upset : &art_stage2_neutral);
+        } else {
+            art=v->expr==EXPR_HAPPY ? &art_stage3_happy :
+                (v->expr==EXPR_UPSET ? &art_stage3_upset : &art_stage3_neutral);
+        }
     }
-    const uint16_t *src = &image[(uint32_t)y0 * DISPLAY_WIDTH];
-    for (uint32_t i = 0U; i < ((uint32_t)rows * DISPLAY_WIDTH); ++i) {
-        pixels[i] = src[i];
+    if(art) final_art_draw(art,pixels,y0,rows);
+    else memcpy(pixels,&image[(uint32_t)y0*240U],(size_t)rows*240U*sizeof(uint16_t));
+    gfx_strip_t strip={pixels,y0,rows};
+    if(numbers) {
+        /* Reserve a fixed panel for all stages. Repaint labels and values together. */
+        gfx_rect(&strip,33,173,174,55,0xFF79U);
+        char text[32];
+        snprintf(text,sizeof text,"XP: %" PRIu32,v->shown_xp);
+        centre_text(&strip,179,text,strlen(text)>13U ? 1 : 2,DIGIT_COLOUR);
+        snprintf(text,sizeof text,"Level %" PRIu32,v->shown_level);
+        centre_text(&strip,202,text,2,DIGIT_COLOUR);
+        if(art) centre_text(&strip,7,"Studying",2,DIGIT_COLOUR);
     }
-    gfx_strip_t strip = {pixels, y0, rows};
-    if (numbers) {
-        draw_number(pixels, y0, rows, ev->xp_x, XP_Y, v->shown_xp);
-        draw_number(pixels, y0, rows, ev->level_x, LEVEL_Y, v->shown_level);
+    if(setup_mode!=SETUP_OFF) {
+        gfx_fill(&strip,0xE63FU);
+        link_identity_t ident=link_identity();
+        centre_text(&strip,14,"Owner setup",2,DIGIT_COLOUR);
+        if(setup_mode==SETUP_ENROL) {
+            centre_text(&strip,65,"Look at the camera",2,DIGIT_COLOUR);
+            char progress[32]; snprintf(progress,sizeof progress,"Samples %u / 5",ident.samples);
+            centre_text(&strip,104,progress,2,DIGIT_COLOUR);
+            centre_text(&strip,159,"Keep one face in view",1,DIGIT_COLOUR);
+            centre_text(&strip,191,"B: cancel",2,DIGIT_COLOUR);
+        } else {
+            centre_text(&strip,66,setup_mode==SETUP_REPLACE ? "Replace owner?" : "Enrol one owner",2,DIGIT_COLOUR);
+            centre_text(&strip,108,setup_mode==SETUP_REPLACE ? "Old owner is replaced" : "Face setup is optional",1,DIGIT_COLOUR);
+            centre_text(&strip,150,"Tap to confirm",2,DIGIT_COLOUR);
+            centre_text(&strip,191,"B: cancel",2,DIGIT_COLOUR);
+        }
     }
-    if (v->state == SESSION_SUSPENDED) {
-        gfx_rect(&strip, 20, 100, 200, 36, GFX_RED);
-        (void)gfx_text(&strip, 30, 104, "SENSOR FAULT", GFX_WHITE, 2);
-        (void)gfx_text(&strip, 30, 122, "touch when it is back", GFX_WHITE, 1);
+    if(v->label) {
+        gfx_rect(&strip,0,0,240,10,GFX_BLACK);
+        (void)gfx_text(&strip,2,1,v->label,GFX_YELLOW,1);
     }
-    if (v->label != NULL) {
-        gfx_rect(&strip, 0, 0, 240, 10, GFX_BLACK);
-        (void)gfx_text(&strip, 2, 1, v->label, GFX_YELLOW, 1);
-    }
+    /* Visible tap marker makes the measured strip a genuine visual change. */
+    gfx_rect(&strip,232,1,6,6,(touch_token&1U) ? GFX_YELLOW : DIGIT_COLOUR);
+    rendered_token[y0/DISPLAY_STRIP_ROWS]=touch_token;
 }
 
 static void redraw(void)
@@ -246,7 +269,7 @@ static void refresh_numbers(void)
         view.shown_xp = xp.xp;
         view.shown_level = level;
         if (state_image(&view) == NULL) {
-            display_invalidate_rows(XP_Y, (LEVEL_Y + 21U) - XP_Y);
+            redraw();
         }
     }
 }
@@ -289,21 +312,40 @@ static void state_colour(session_state_t state)
 /* ------------------------------------------------------------ telegram */
 
 static struct {
-    bool pending;        /* FR5: kept until the XIAO reports SENT */
+    bool pending;
     uint32_t episode;
     uint64_t next_try_us;
     uint32_t tries;
     uint32_t sent;
-    uint32_t failed;
+    uint8_t failed_requests[NOTIFY_FAILURE_LIMIT];
+    unsigned failed_count;
+    ll_progress_t snapshot;
+    ll_progress_t backlog[8];
+    unsigned waiting;
 } notify;
+
+static void notify_begin(const ll_progress_t *snapshot, uint64_t now_us)
+{
+    notify.snapshot = *snapshot;
+    notify.episode = snapshot->episode_id;
+    notify.pending = true;
+    notify.next_try_us = now_us;
+    notify.tries = 0U;
+    notify.failed_count = 0U;
+}
 
 static void notify_poll(uint64_t now_us)
 {
+    if(!notify.pending && notify.waiting>0U) {
+        notify_begin(&notify.backlog[0], now_us);
+        --notify.waiting;
+        memmove(notify.backlog,notify.backlog+1,notify.waiting*sizeof notify.backlog[0]);
+    }
     if (!notify.pending || (now_us < notify.next_try_us) || !link_up()) {
         return;
     }
     notify.next_try_us = now_us + (NOTIFY_RETRY_MS * 1000ULL);
-    bool queued = link_request_notify_absence(notify.episode);
+    bool queued = link_request_notify_progress(&notify.snapshot);
     ++notify.tries;
     printf("TELEGRAM request episode=%" PRIu32 " try=%" PRIu32 " queued=%d\n",
            notify.episode, notify.tries, queued ? 1 : 0);
@@ -375,10 +417,17 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
         save(PERSIST_REASON_AWAY);
     }
     if ((actions & SESSION_ACT_NOTIFY) != 0U) {
-        notify.pending = true;
-        notify.episode = session.episode;
-        notify.next_try_us = now_us;
-        notify.tries = 0U;
+        /* Lifetime flash sequence avoids reusing an episode after a Pico reboot. */
+        uint32_t seq=persist_stats().newest_seq;
+        if(seq>session.episode) session.episode=seq;
+        ll_progress_t snapshot={session.episode,(uint32_t)(xp.session_us/1000000U),xp.xp,xp.session_xp};
+        if(!notify.pending) {
+            notify_begin(&snapshot, now_us);
+        } else if(notify.waiting<8U) {
+            notify.backlog[notify.waiting++]=snapshot;
+        } else {
+            puts("TELEGRAM: offline backlog full, newest alert not stored");
+        }
     }
     if ((actions & SESSION_ACT_RETURN_PROMPT) != 0U) {
         (void)reactions_play(REACT_RETURN_PROMPT);
@@ -523,7 +572,15 @@ static void handle_event(const event_t *ev, uint64_t now_us,
 {
     switch (ev->type) {
     case EV_TOUCH_PRESS:
-        input->touch = true;
+        touch_edge_us=ev->t_us; ++touch_token;touch_waiting=true;touch_first=false;touch_mask=0U;
+        display_invalidate_urgent(1U);
+        if(setup_mode==SETUP_MENU) setup_mode=SETUP_REPLACE;
+        else if(setup_mode==SETUP_MENU || setup_mode==SETUP_REPLACE) {
+            if(link_up() && link_face_command(LL_FACE_ENROL)) {
+                setup_mode=SETUP_ENROL;setup_deadline=now_us+25000000ULL;
+            } else show_label("Camera link unavailable",now_us);
+        } else if(setup_mode==SETUP_OFF) input->touch=true;
+        redraw();
         break;
     case EV_BUTTON_A_HOLD:
         input->end_hold = true;
@@ -536,6 +593,11 @@ static void handle_event(const event_t *ev, uint64_t now_us,
     case EV_BUTTON_RELEASE:
         if (ev->arg != BUTTON_B) {
             break;
+        }
+        if(session.state==SESSION_WAITING || session.state==SESSION_ENDED) {
+            if(setup_mode!=SETUP_OFF) { (void)link_face_command(LL_FACE_CANCEL);setup_mode=SETUP_OFF; }
+            else setup_mode=SETUP_MENU;
+            redraw();break;
         }
         /* buttons.c only makes a hold event for A: time B here. */
         if ((now_us - *b_down_us) >= B_HOLD_US) {
@@ -554,13 +616,29 @@ static void handle_event(const event_t *ev, uint64_t now_us,
     case EV_GESTURE:
         handle_gesture((uint16_t)ev->arg, now_us);
         break;
+    case EV_EXPRESSION:
+        handle_expression(ev, now_us);
+        break;
     case EV_NOTIFY_STATUS:
         if (notify.pending && ((uint32_t)ev->v1 == notify.episode)) {
-            if (ev->arg == 1U) {
+            if (ev->arg == LL_NOTIFY_SENT) {
                 notify.pending = false;
                 ++notify.sent;
-            } else if (ev->arg == 2U) {
-                ++notify.failed;   /* stays pending, retried later */
+                show_label("Telegram alert sent",now_us);
+            } else if(ev->arg==LL_NOTIFY_UNKNOWN) {
+                notify.pending=false;
+                puts("TELEGRAM: delivery uncertain, auto-resend stopped to avoid a duplicate");
+            } else if (ev->arg == LL_NOTIFY_FAILED) {
+                const uint8_t request = (uint8_t)ev->v2;
+                if (memchr(notify.failed_requests, request, notify.failed_count) != NULL) {
+                    break;
+                }
+                notify.failed_requests[notify.failed_count++] = request;
+                if (notify.failed_count >= NOTIFY_FAILURE_LIMIT) {
+                    notify.pending = false;
+                    printf("TELEGRAM: episode %" PRIu32 " stopped after %u failed replies\n",
+                           notify.episode, notify.failed_count);
+                }
             } else {
                 /* queued: wait for SENT or FAILED */
             }
@@ -569,9 +647,6 @@ static void handle_event(const event_t *ev, uint64_t now_us,
     case EV_PRESENCE:
         printf("CAMERA %s people=%" PRId32 "\n",
                (ev->arg != 0U) ? "person" : "nobody", ev->v1);
-        break;
-    case EV_EXPRESSION:
-        handle_expression(ev, now_us);
         break;
     case EV_RADAR_FAULT: {
         /* The fault is posted RADAR_FAULT_MS after the last frame; was
@@ -652,6 +727,7 @@ int main(void)
 
     session_cfg_t cfg = session_config();
     session_init(&session, &cfg, time_us_64());
+    session.episode=persist_stats().newest_seq;
     view.state = session.state;
     view.expr = EXPR_NEUTRAL;
     view.shown_xp = xp.xp;
@@ -661,6 +737,8 @@ int main(void)
 
     display_init(DISPLAY_SPI_HZ);
     display_set_renderer(render, &view);
+    display_set_sent_hook(touch_sent,NULL);
+    gpio_init(1U);gpio_set_dir(1U,GPIO_OUT);touch_set_marker(1);
     redraw();
 
     int app_health = health_register("lockina");
@@ -798,6 +876,21 @@ int main(void)
 
         notify_poll(now_us);
 
+        link_identity_t identity=link_identity();
+        if(identity.status!=previous_identity) {
+            previous_identity=identity.status;
+            if(setup_mode==SETUP_ENROL && identity.status==LL_OWNER_SAVED) {
+                setup_mode=SETUP_OFF;show_label("Owner saved",now_us);redraw();
+            } else if(setup_mode==SETUP_ENROL && (identity.status==LL_OWNER_RETRY || identity.status==LL_OWNER_UNAVAILABLE)) {
+                setup_mode=SETUP_MENU;show_label("Enrol failed, old owner kept",now_us);redraw();
+            } else if(identity.status==LL_OWNER_MATCH && session.state==SESSION_WAITING) {
+                show_label("Welcome back! Tap to study",now_us);
+            }
+        }
+        if(setup_mode==SETUP_ENROL) {
+            display_invalidate_rows(100U,20U);
+            if(now_us>=setup_deadline) { (void)link_face_command(LL_FACE_CANCEL);setup_mode=SETUP_MENU;redraw(); }
+        }
         /* Screen time-outs. */
         if ((view.banner != NULL) && (now_us >= banner_until_us)) {
             view.banner = NULL;

@@ -1,5 +1,7 @@
 # LOCKINA main firmware: every part together
 
+> Final UI and Telegram additions: see [FINAL_UI_TELEGRAM.md](FINAL_UI_TELEGRAM.md) and [FINAL_HARDWARE_TESTS.md](FINAL_HARDWARE_TESTS.md). Those changes require fresh device testing.
+
 Owner: Shi Qi (session control and integration). Firmware: `lockina_main`
 (real time) and `lockina_main_fast` (time x60, for testing). The XIAO
 runs Belle's firmware from `xiao/`.

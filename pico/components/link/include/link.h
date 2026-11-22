@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "lockina_link.h"
+#include "lockina_progress.h"
 
 typedef struct {
     uint32_t rx_bytes;
@@ -57,6 +58,10 @@ bool link_send_motion(bool start);
  */
 uint8_t link_request_capture(void);
 bool link_request_notify_absence(uint32_t episode_id);
+bool link_request_notify_progress(const ll_progress_t *progress);
+bool link_face_command(uint8_t command);
+typedef struct { uint8_t status, samples; bool enrolled; uint64_t at_us; } link_identity_t;
+link_identity_t link_identity(void);
 link_presence_t link_presence(uint64_t now_us);
 link_stats_t link_stats(void);
 void link_reset_stats(void);

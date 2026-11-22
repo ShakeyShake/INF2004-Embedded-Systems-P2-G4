@@ -85,6 +85,9 @@ bool expression_crop_copy(uint8_t out[EXPR_CROP_BYTES])
 void expression_set(int32_t margin_happy, int32_t margin_upset, uint32_t need,
                     uint32_t of)
 {
+    if (lock == NULL) {
+        return;
+    }
     if (of < 1U) {
         of = 1U;
     }
@@ -193,7 +196,7 @@ void expression_process(const uint8_t *jpeg, size_t jpeg_len,
     }
     int64_t t0 = esp_timer_get_time();
     face_box_t box = {0};
-    int faces = face_model_detect(half, width, height, &box);
+    int faces = jpeg ? face_model_detect(half, width, height, &box) : 0;
     int32_t fw = (int32_t)box.x1 - (int32_t)box.x0;
     int32_t fh = (int32_t)box.y1 - (int32_t)box.y0;
     bool face = (faces > 0) && (fw >= MIN_FACE_HALF_PX) && (fh >= MIN_FACE_HALF_PX);

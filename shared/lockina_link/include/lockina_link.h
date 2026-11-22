@@ -42,13 +42,13 @@ typedef enum {
     LL_MODE_REQ       = 0x10, /* reserved, not implemented yet */
     LL_EXPR_REQ       = 0x11, /* reserved */
     LL_MOTION         = 0x12, /* payload: 1 = start, 0 = stop */
-    LL_NOTIFY_ABSENCE = 0x13, /* reserved */
+    LL_NOTIFY_ABSENCE = 0x13, /* 16-byte progress snapshot, lockina_progress.h */
     /* XIAO -> Pico (Week 6) */
-    LL_FACE           = 0x20, /* reserved */
-    LL_IDENTITY       = 0x21, /* reserved */
+    LL_FACE           = 0x20, /* owner setup command: version, action */
+    LL_IDENTITY       = 0x21, /* owner status: status, samples, enrolled, version */
     LL_EXPRESSION     = 0x22, /* XIAO -> Pico, no ACK: see below */
     LL_SKIPPED        = 0x23, /* reserved */
-    LL_NOTIFY_STATUS  = 0x24, /* reserved */
+    LL_NOTIFY_STATUS  = 0x24, /* episode LE32, queued/sent/failed/uncertain */
     LL_PRESENCE       = 0x25, /* XIAO -> Pico, no ACK: see below */
     /* Test-bench types, not in the Week 6 list: review with Belle. */
     LL_CAPTURE_REQ    = 0x70, /* Pico -> XIAO, no payload, req_id set */

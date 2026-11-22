@@ -5,11 +5,15 @@
 #include <stdio.h>
 #include "driver/uart.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "app.h"
 #include "lockina_link.h"
+#include "lockina_progress.h"
+#include "telegram_alert.h"
+#include "owner_face.h"
 
 #define LINK_TASK_PRIORITY   (configMAX_PRIORITIES - 3)
 #define LINK_STACK           4096
@@ -31,7 +35,7 @@ SemaphoreHandle_t thumb_free;
 
 static ll_link_t link;
 
-enum { NOTIFY_QUEUED = 0, NOTIFY_SENT = 1, NOTIFY_FAILED = 2 };
+
 
 typedef struct {
     uint32_t episode_id;
@@ -41,8 +45,6 @@ typedef struct {
 
 static QueueHandle_t notify_result_q;
 
-bool telegram_alert_enqueue_from_pico(uint32_t episode_id, uint8_t req_id);
-void link_post_notify_result(uint32_t episode_id, uint8_t req_id, bool accepted);
 static EventGroupHandle_t motion_bits;
 static bool was_up;
 static thumb_t thumb;          /* preview being streamed */
@@ -80,12 +82,10 @@ static bool send_notify_status(uint32_t episode_id, uint8_t req_id,
                         sizeof(payload));
 }
 
-void link_post_notify_result(uint32_t episode_id, uint8_t req_id, bool accepted)
+void link_post_notify_status(uint32_t episode_id,uint8_t req_id,uint8_t status)
 {
-    const notify_result_t result = {
-        episode_id, req_id, accepted ? NOTIFY_SENT : NOTIFY_FAILED
-    };
-    (void)xQueueSend(notify_result_q, &result, portMAX_DELAY);
+    const notify_result_t result={episode_id,req_id,status};
+    if(notify_result_q) (void)xQueueSend(notify_result_q,&result,portMAX_DELAY);
 }
 
 static void on_deliver(void *ctx, const ll_frame_t *frame)
@@ -103,21 +103,18 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
         }
         break;
     case LL_NOTIFY_ABSENCE: {
-        if (frame->len != 4U || frame->req_id == 0U) {
-            puts("LINK: invalid NOTIFY_ABSENCE request");
-            break;
+        ll_progress_t progress;
+        if(!ll_progress_decode(&progress,frame->payload,frame->len) || frame->req_id==0U) {
+            puts("LINK: invalid progress request, flash both boards from the same package");break;
         }
-
-        const uint32_t episode_id = ll_get_u32(frame->payload);
-        const bool queued =
-            telegram_alert_enqueue_from_pico(episode_id, frame->req_id);
-
-        if (!send_notify_status(episode_id, frame->req_id,
-                                queued ? NOTIFY_QUEUED : NOTIFY_FAILED)) {
-            puts("LINK: initial NOTIFY_STATUS could not be sent");
-        }
+        uint8_t status=telegram_alert_submit(&progress,frame->req_id);
+        (void)send_notify_status(progress.episode_id,frame->req_id,status);
         break;
     }
+    case LL_FACE:
+        if(frame->len==LL_FACE_COMMAND_LEN && frame->payload[0]==1U)
+            (void)owner_face_request(frame->payload[1]);
+        break;
     case LL_CAPTURE_REQ: {
         capture_req_t req = {frame->req_id};
         if (xQueueSend(capture_q, &req, 0) != pdTRUE) {
@@ -207,6 +204,7 @@ static void thumb_poll(uint64_t now)
 
 static void link_task(void *arg)
 {
+    (void)esp_task_wdt_add(NULL);
     uint8_t rx[64];
     uint64_t next_stats = (uint64_t)esp_timer_get_time() + STATS_PERIOD_US;
     (void)arg;
@@ -220,6 +218,7 @@ static void link_task(void *arg)
             ll_link_rx(&link, rx, (size_t)n, now);
         }
         ll_link_poll(&link, now);
+        (void)esp_task_wdt_reset();
 
         notify_result_t result;
         if (ll_link_is_up(&link) &&
@@ -229,6 +228,12 @@ static void link_task(void *arg)
             (void)xQueueReceive(notify_result_q, &result, 0);
         }
 
+        static uint64_t next_identity;
+        if(now>=next_identity && ll_link_is_up(&link)) {
+            owner_face_state_t owner=owner_face_state();
+            uint8_t payload[LL_IDENTITY_LEN]={owner.status,owner.samples,owner.enrolled ? 1U : 0U,1U};
+            if(ll_link_send(&link,LL_IDENTITY,0U,payload,sizeof payload)) next_identity=now+2000000ULL;
+        }
         capture_done_t done;
         while (xQueueReceive(done_q, &done, 0) == pdTRUE) {
             send_done(done.req_id, done.status, done.jpeg_bytes);

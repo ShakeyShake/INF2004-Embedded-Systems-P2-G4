@@ -226,6 +226,7 @@
 #define GESTURE_MIN_GAP_MS           0U
 /* The absence alert is re-sent this often until the XIAO reports SENT. */
 #define NOTIFY_RETRY_MS              30000U
+#define NOTIFY_FAILURE_LIMIT         3U
 /* A level-up or 30-minute picture stays on screen this long. */
 #define UI_BANNER_MS                 4000U
 /* Face shown after a touch or gesture reaction, then back to neutral. */

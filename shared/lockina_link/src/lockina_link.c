@@ -122,6 +122,9 @@ bool ll_type_needs_ack(uint8_t type)
     case LL_MODE_REQ:
     case LL_MOTION:
     case LL_NOTIFY_ABSENCE:
+    case LL_FACE:
+    case LL_IDENTITY:
+    case LL_NOTIFY_STATUS:
     case LL_CAPTURE_REQ:
     case LL_CAPTURE_DONE:
         return true;

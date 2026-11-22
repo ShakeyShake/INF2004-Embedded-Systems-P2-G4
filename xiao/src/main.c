@@ -14,12 +14,18 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
+#include "esp_task_wdt.h"
 
 #include "app.h"
+#include "camera_access.h"
+#include "telegram_alert.h"
 #include "secrets.h"   /* WIFI_SSID and WIFI_PASS: gitignored */
 
 bool telegram_alert_start(void);
 bool telegram_alert_enqueue(uint32_t episode_id);
+#ifdef LOCKINA_TELEGRAM_DIAGNOSTIC
+void telegram_diagnostic_task(void *context);
+#endif
 
 // XIAO ESP32S3 Sense camera pins (Belle)
 static camera_config_t cam_cfg = {
@@ -58,27 +64,14 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(stream_url, sizeof stream_url, "http://" IPSTR "/",
                  IP2STR(&e->ip_info.ip));
         printf("Wi-Fi connected! Open %s in your browser\n", stream_url);
-        #if defined(TELEGRAM_QUEUE_TEST) && TELEGRAM_QUEUE_TEST
-                static bool test_queued = false;
 
-                if (!test_queued) {
-                    test_queued = telegram_alert_enqueue(42U);
-                    puts(test_queued
-                        ? "Telegram queue test: queued episode 42."
-                        : "Telegram queue test: could not queue episode 42.");
-                }
-        #endif
     }
 }
 
 static void wifi_init(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
-        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        nvs_flash_init();
-    }
+    ESP_ERROR_CHECK(err);
 
     esp_netif_init();
     esp_event_loop_create_default();
@@ -100,12 +93,34 @@ static void wifi_init(void)
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_NONE);
 
-    /* Print the network name, but never the password. */
-    printf("Connecting to Wi-Fi \"%s\"...\n", WIFI_SSID);
+    puts("Connecting to configured Wi-Fi...");
 }
 
 void app_main(void)
 {
+#ifdef LOCKINA_TELEGRAM_DIAGNOSTIC
+    wifi_init();
+    if (xTaskCreate(telegram_diagnostic_task, "telegram_test", 8192, NULL, 2, NULL) != pdPASS) {
+        puts("TG_TEST RESULT START_FAILED");
+    }
+    return;
+#endif
+
+    /* Apply the finite-I/O watchdog budget even with an older sdkconfig file. */
+    const esp_task_wdt_config_t watchdog={.timeout_ms=30000U,
+        .idle_core_mask=(1U<<portNUM_PROCESSORS)-1U,.trigger_panic=true};
+    esp_err_t wd=esp_task_wdt_reconfigure(&watchdog);
+    if(wd==ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(esp_task_wdt_init(&watchdog));
+    else ESP_ERROR_CHECK(wd);
+    esp_err_t storage=nvs_flash_init();
+    if(storage!=ESP_OK) {
+        /* Never automatically erase enrolled faces/receipts on NVS errors. */
+        printf("NVS init failed: 0x%x. Fix storage before enabling alerts.\n",storage);
+        return;
+    }
+    /* Let Wi-Fi begin joining before camera and vision initialization. */
+    wifi_init();
+    if(!camera_access_init()) { puts("Camera mutex allocation failed");return; }
     /* Have the alert queue ready before the Pico can send requests. */
     if (!telegram_alert_start()) {
         puts("Telegram: could not start alert worker.");
@@ -126,7 +141,6 @@ void app_main(void)
         vision_start();
     }
 
-    wifi_init();
     if (camera_ok) {
         web_start();
     }
@@ -135,6 +149,7 @@ void app_main(void)
         printf("Web: %s  free heap %u (PSRAM %u)\n", stream_url,
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        telegram_alert_log_last_result();
         vTaskDelay(pdMS_TO_TICKS(30000));
     }
 }

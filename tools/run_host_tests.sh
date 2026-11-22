@@ -37,7 +37,7 @@ run test_radar_presence -Ipico/components/mmwave/include \
     pico/tests/test_radar_presence.c pico/components/mmwave/src/radar_presence.c
 run test_session -Ipico/components/session/include \
     pico/tests/test_session.c pico/components/session/src/session.c
-run test_olivia_modules -Ipico/include -Ipico/components/xp/include \
+run test_olivia_modules -Ishared/lockina_link/include -Ipico/include -Ipico/components/xp/include \
     -Ipico/components/persist/include -Ipico/components/reactions/include \
     -Ipico/components/motion/include \
     pico/tests/test_olivia_modules.c pico/components/xp/src/xp.c \
@@ -50,5 +50,8 @@ run test_expr_preproc -Ishared/expr_preproc/include \
 run test_expr_net -Ishared/expr_net/include \
     shared/expr_net/tests/test_expr_net.c shared/expr_net/src/expr_net.c \
     shared/expr_net/src/expr_net_data.c
+
+run test_progress -Ishared/lockina_link/include \
+    shared/lockina_link/tests/test_progress.c shared/lockina_link/src/lockina_link.c
 
 [ "$failed" -eq 0 ] && echo "All host tests passed." || { echo "$failed host test(s) failed"; exit 1; }

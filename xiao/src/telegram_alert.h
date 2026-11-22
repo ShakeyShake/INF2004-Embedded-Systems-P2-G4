@@ -1,0 +1,10 @@
+#ifndef TELEGRAM_ALERT_H
+#define TELEGRAM_ALERT_H
+#include "lockina_progress.h"
+bool telegram_alert_start(void);
+void telegram_alert_log_last_result(void);
+bool telegram_alert_enqueue(uint32_t episode_id);
+/* Called only by link task. Returns existing state for repeated requests. */
+uint8_t telegram_alert_submit(const ll_progress_t *progress,uint8_t req_id);
+void link_post_notify_status(uint32_t episode_id,uint8_t req_id,uint8_t status);
+#endif

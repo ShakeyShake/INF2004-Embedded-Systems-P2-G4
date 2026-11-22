@@ -27,6 +27,7 @@ static link_thumb_fn thumb_handler;
 static link_presence_t presence = {false, false, 0U, LL_PRESENCE_NO_BOX,
                                    0U, 0U};
 static bool presence_seen;
+static link_identity_t identity;
 
 static void link_isr(void)
 {
@@ -65,10 +66,10 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
 
     case LL_NOTIFY_STATUS: {
         static const char *const status_names[] = {
-            "QUEUED", "SENT", "FAILED"
+            "QUEUED", "SENT", "FAILED", "UNCERTAIN"
         };
 
-        if (frame->len != 5U || frame->payload[4] > 2U) {
+        if (frame->len != 5U || frame->payload[4] > LL_NOTIFY_UNKNOWN) {
             printf("TELEGRAM: invalid status reply\n");
             break;
         }
@@ -77,10 +78,16 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
                (unsigned long)ll_get_u32(frame->payload),
                status_names[frame->payload[4]]);
         (void)events_post_simple(EV_NOTIFY_STATUS, frame->payload[4],
-                                 (int32_t)ll_get_u32(frame->payload), 0,
+                                 (int32_t)ll_get_u32(frame->payload), frame->req_id,
                                  ll.now_us);
         break;
     }
+    case LL_IDENTITY:
+        if(frame->len == LL_IDENTITY_LEN && frame->payload[0] <= LL_OWNER_UNAVAILABLE) {
+            identity.status=frame->payload[0]; identity.samples=frame->payload[1];
+            identity.enrolled=frame->payload[2]!=0U; identity.at_us=ll.now_us;
+        }
+        break;
     case LL_PRESENCE: {
         if ((frame->len < LL_PRESENCE_LEN) || (frame->payload[0] > 1U)) {
             break;
@@ -230,20 +237,29 @@ uint8_t link_request_capture(void)
     return req;
 }
 
-bool link_request_notify_absence(uint32_t episode_id)
+bool link_request_notify_progress(const ll_progress_t *progress)
 {
-    uint8_t payload[4];
-    const uint8_t req = next_req_id;
-    ll_put_u32(payload, episode_id);
-
-    if (!ll_link_send(&ll, LL_NOTIFY_ABSENCE, req, payload,
-                      sizeof(payload))) {
-        return false;
-    }
-
-    next_req_id = (uint8_t)((req == 255U) ? 1U : req + 1U);
+    uint8_t payload[LL_PROGRESS_LEN];
+    const uint8_t req=next_req_id;
+    ll_progress_encode(payload,progress);
+    if(!ll_link_send(&ll,LL_NOTIFY_ABSENCE,req,payload,sizeof payload)) return false;
+    next_req_id=(uint8_t)(req==255U ? 1U : req+1U);
     return true;
 }
+bool link_request_notify_absence(uint32_t episode_id)
+{
+    const ll_progress_t progress={episode_id,0U,0U,0U};
+    return link_request_notify_progress(&progress);
+}
+bool link_face_command(uint8_t command)
+{
+    const uint8_t payload[2]={1U,command};
+    const uint8_t req=next_req_id;
+    if(!ll_link_send(&ll,LL_FACE,req,payload,sizeof payload)) return false;
+    next_req_id=(uint8_t)(req==255U ? 1U : req+1U);
+    return true;
+}
+link_identity_t link_identity(void) { return identity; }
 
 link_presence_t link_presence(uint64_t now_us)
 {

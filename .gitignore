@@ -15,6 +15,7 @@ backups/
 *.map
 xiao/managed_components/
 xiao/sdkconfig.*.bak
+xiao/sdkconfig.telegram-test
 # Wi-Fi credentials (copy xiao/src/secrets.example.h)
 xiao/src/secrets.h
 # Working notes that are not part of the repo
