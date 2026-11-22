@@ -230,6 +230,11 @@
 #define UI_BANNER_MS                 4000U
 /* Face shown after a touch or gesture reaction, then back to neutral. */
 #define UI_EXPRESSION_MS             5000U
+/* camera expression reactions (Olivia Lam): at most one per this long, so
+ * holding a smile doesn't make LOCKINA chirp on repeat. the XIAO already
+ * needs a steady face before it reports one (EXPR_STEADY_* in xiao app.h)
+ */
+#define EXPR_REACT_COOLDOWN_MS       15000U
 
 /* ---- Base demo: tracking -------------------------------------------- */
 /* 500 since 2026-11-13: with the radar on the head, hands and arms at

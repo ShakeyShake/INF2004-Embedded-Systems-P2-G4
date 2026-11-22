@@ -486,6 +486,38 @@ static void handle_gesture(uint16_t mask, uint64_t now_us)
            turned ? " TURNED" : ((result == GC_FIRE) ? " blocked" : ""));
 }
 
+/* camera saw a steady happy/upset face (XIAO expression.c). studying only -
+ * a smile while walking in shouldn't count, and the cooldown keeps one
+ * long grin to one reaction
+ */
+static void handle_expression(const event_t *ev, uint64_t now_us)
+{
+    static const char *const names[] = {"happy", "neutral", "upset"};
+    static uint64_t cooldown_until_us;
+    const char *name = (ev->arg <= LL_EXPR_UPSET) ? names[ev->arg] : "?";
+    bool react = (session.state == SESSION_STUDYING) && (ev->arg != LL_EXPR_NEUTRAL)
+        && (now_us >= cooldown_until_us);
+    if (react && (ev->arg == LL_EXPR_HAPPY)) {
+        react = reactions_play(REACT_HAPPY);
+        if (react) {
+            show_expr(EXPR_HAPPY, now_us);
+        }
+    } else if (react) {
+        react = reactions_play(REACT_UPSET);
+        if (react) {
+            show_expr(EXPR_UPSET, now_us);
+            show_label("Hang in there!", now_us);
+        }
+    } else {
+        /* neutral, not studying, or cooling down */
+    }
+    if (react) {
+        cooldown_until_us = now_us + (EXPR_REACT_COOLDOWN_MS * 1000ULL);
+    }
+    printf("EXPRESSION %s face=%" PRId32 " lead=%" PRId32 "%s\n", name, ev->v1,
+           ev->v2, react ? " REACTED" : "");
+}
+
 static void handle_event(const event_t *ev, uint64_t now_us,
                          session_input_t *input, uint64_t *b_down_us)
 {
@@ -537,6 +569,9 @@ static void handle_event(const event_t *ev, uint64_t now_us,
     case EV_PRESENCE:
         printf("CAMERA %s people=%" PRId32 "\n",
                (ev->arg != 0U) ? "person" : "nobody", ev->v1);
+        break;
+    case EV_EXPRESSION:
+        handle_expression(ev, now_us);
         break;
     case EV_RADAR_FAULT: {
         /* The fault is posted RADAR_FAULT_MS after the last frame; was

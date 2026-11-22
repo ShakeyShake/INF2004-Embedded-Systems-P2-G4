@@ -72,7 +72,7 @@ const char *event_name(uint8_t type)
         "BUTTON_RELEASE", "GESTURE", "RADAR_FAULT", "RADAR_OK", "LINK_UP",
         "LINK_DOWN", "LINK_HELLO", "CAPTURE_DONE", "CAPTURE_FAILED",
         "MOTION_ACKED", "SERVO_SETTLED", "BUTTON_A_HOLD", "PRESENCE",
-        "NOTIFY_STATUS"
+        "NOTIFY_STATUS", "EXPRESSION"
     };
     return (type < (uint8_t)EV_COUNT) ? names[type] : "UNKNOWN";
 }

@@ -46,7 +46,7 @@ typedef enum {
     /* XIAO -> Pico (Week 6) */
     LL_FACE           = 0x20, /* reserved */
     LL_IDENTITY       = 0x21, /* reserved */
-    LL_EXPRESSION     = 0x22, /* reserved */
+    LL_EXPRESSION     = 0x22, /* XIAO -> Pico, no ACK: see below */
     LL_SKIPPED        = 0x23, /* reserved */
     LL_NOTIFY_STATUS  = 0x24, /* reserved */
     LL_PRESENCE       = 0x25, /* XIAO -> Pico, no ACK: see below */
@@ -80,6 +80,17 @@ typedef enum {
 #define LL_PRESENCE_MAX_PEOPLE  10U
 #define LL_PRESENCE_NO_BOX      255U
 #define LL_PRESENCE_STALE_US    5000000U
+
+/* Expression from the XIAO camera (expression.c), once per vision cycle:
+ *   face (0/1) | label (this cycle) | stable (after the steadiness vote) |
+ *   d_happy (int8, happy minus neutral) | d_upset (int8)
+ * labels: 0 happy, 1 neutral, 2 upset. neutral whenever there is no face.
+ * Not ACKed: the next cycle repeats it. The Pico reacts to stable only.
+ */
+#define LL_EXPRESSION_LEN       5U
+#define LL_EXPR_HAPPY           0U
+#define LL_EXPR_NEUTRAL         1U
+#define LL_EXPR_UPSET           2U
 
 typedef enum {
     LL_ROLE_PICO = 0,
