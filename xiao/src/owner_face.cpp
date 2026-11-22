@@ -1,7 +1,16 @@
 /* Library boundary, like person_model.cpp. ESP-DL owns floating point internally.
  * Owner identity is optional and never used as a security/authentication boundary.
+ *
+ * Two tasks (Belle, FR10): vision_task only runs the face detector, so it can
+ * send PRESENCE every second. Enrolment and recognition (the slow part, which
+ * pushed a vision cycle to about 1.3 s) run in owner_task, at a lower
+ * priority, on a private copy of the newest frame. A frame that arrives while
+ * owner_task is still busy is not queued; it simply gets the next one.
  */
+#include <atomic>
 #include <cstdio>
+#include <cstring>
+#include <list>
 #include <new>
 #include <string>
 #include <sys/stat.h>
@@ -14,11 +23,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "owner_face.h"
 #include "lockina_progress.h"
 
-static HumanFaceDetect *detector;
-static HumanFaceRecognizer *active,*candidate;
+#define OWNER_TASK_PRIORITY 1      /* below vision_task (2) */
+#define OWNER_STACK         12288
+#define OWNER_TICK_MS       200U   /* commands and the enrolment timeout */
+#define OWNER_MAX_PIXELS    (320U * 240U)  /* vision frame, VGA at 1/2 */
+
+static HumanFaceDetect *detector;           /* vision_task only */
+static HumanFaceRecognizer *active,*candidate;  /* owner_task only */
 static SemaphoreHandle_t state_lock;
 static QueueHandle_t commands;
 static owner_face_state_t state={LL_OWNER_UNKNOWN,0,false};
@@ -27,6 +42,15 @@ static uint8_t bank;
 static int64_t deadline,status_hold_until;
 static unsigned hits;
 static bool ready;
+/* Hand-over from vision_task to owner_task. vision_task writes the job only
+ * while job_busy is false; owner_task reads it only while it is true.
+ */
+static uint16_t *job_pixels;                /* PSRAM, OWNER_MAX_PIXELS */
+static uint16_t job_width,job_height;
+static std::list<dl::detect::result_t> job_faces;
+static std::atomic<bool> job_busy{false};
+static SemaphoreHandle_t job_ready;
+static void owner_task(void *arg);
 static std::string bank_path(unsigned b) { return b==0 ? "/faces/owner0.bin" : "/faces/owner1.bin"; }
 static void publish(uint8_t status,uint8_t samples,bool enrolled)
 {
@@ -69,7 +93,12 @@ extern "C" bool owner_face_init(void)
     }
     detector=new(std::nothrow) HumanFaceDetect(HumanFaceDetect::MSRMNP_S8_V1,false);
     active=new(std::nothrow) HumanFaceRecognizer(bank_path(bank),HumanFaceFeat::MFN_S8_V1,false);
-    ready=detector && active;
+    job_pixels=static_cast<uint16_t *>(heap_caps_malloc(OWNER_MAX_PIXELS*2U,MALLOC_CAP_SPIRAM));
+    job_ready=xSemaphoreCreateBinary();
+    ready=detector && active && job_pixels && job_ready;
+    /* Same core as vision_task, so it only uses the time between cycles. */
+    if(ready && xTaskCreatePinnedToCore(owner_task,"owner",OWNER_STACK,nullptr,
+                                        OWNER_TASK_PRIORITY,nullptr,1)!=pdPASS) ready=false;
     bool enrolled=ready && active->get_num_feats()>=5;
     publish(ready ? (enrolled ? LL_OWNER_OTHER : LL_OWNER_NONE) : LL_OWNER_UNAVAILABLE,0,enrolled);
     return ready;
@@ -79,7 +108,8 @@ static void cancel_enrol(void)
     delete candidate;candidate=nullptr;deadline=0;status_hold_until=esp_timer_get_time()+5000000LL;
     publish(LL_OWNER_RETRY,0,active && active->get_num_feats()>=5);
 }
-extern "C" void owner_face_tick(void)
+/* Enrolment commands from the Pico and the enrolment timeout (owner_task). */
+static void owner_tick(void)
 {
     uint8_t command;
     if(commands && xQueueReceive(commands,&command,0)==pdTRUE) {
@@ -97,19 +127,16 @@ extern "C" void owner_face_tick(void)
     }
     if(candidate && esp_timer_get_time()>=deadline) cancel_enrol();
 }
-extern "C" int owner_face_process(const uint16_t *pixels,uint16_t width,uint16_t height)
+/* Enrolment or recognition on one frame (owner_task). Unchanged from the
+ * single-task version, apart from running here.
+ */
+static void identify(dl::image::img_t &image,std::list<dl::detect::result_t> &faces)
 {
-    owner_face_tick();
-    if(!ready) return -1;
-    dl::image::img_t image={};image.data=const_cast<uint16_t *>(pixels);
-    image.width=width;image.height=height;image.pix_type=dl::image::DL_IMAGE_PIX_TYPE_RGB565LE;
-    auto &faces=detector->run(image);
-    const int face_count=(int)faces.size();
     if(candidate) {
-        if(faces.size()!=1U) return face_count;
+        if(faces.size()!=1U) return;
         /* Subsequent samples must match the first sample, not a different person. */
-        if(candidate->get_num_feats()>0 && candidate->recognize(image,faces).empty()) return face_count;
-        if(candidate->enroll(image,faces)!=ESP_OK) { cancel_enrol();return face_count; }
+        if(candidate->get_num_feats()>0 && candidate->recognize(image,faces).empty()) return;
+        if(candidate->enroll(image,faces)!=ESP_OK) { cancel_enrol();return; }
         unsigned samples=(unsigned)candidate->get_num_feats();
         publish(LL_OWNER_ENROLLING,(uint8_t)samples,active->get_num_feats()>=5);
         if(samples>=5U) {
@@ -123,13 +150,47 @@ extern "C" int owner_face_process(const uint16_t *pixels,uint16_t width,uint16_t
                 publish(LL_OWNER_SAVED,5,true);puts("IDENTITY: owner saved (five samples)");
             } else cancel_enrol();
         }
-        return face_count;
+        return;
     }
-    if(esp_timer_get_time()<status_hold_until) return face_count;
-    if(active->get_num_feats()<5) { publish(LL_OWNER_NONE,0,false);return face_count; }
-    if(faces.size()!=1U) { hits=0;publish(LL_OWNER_OTHER,0,true);return face_count; }
+    if(esp_timer_get_time()<status_hold_until) return;
+    if(active->get_num_feats()<5) { publish(LL_OWNER_NONE,0,false);return; }
+    if(faces.size()!=1U) { hits=0;publish(LL_OWNER_OTHER,0,true);return; }
     bool match=!active->recognize(image,faces).empty();
     hits=match ? hits+1U : 0U;
     publish(hits>=2U ? LL_OWNER_MATCH : LL_OWNER_OTHER,0,true);
+}
+static void owner_task(void *arg)
+{
+    (void)arg;
+    for(;;) {
+        bool got=xSemaphoreTake(job_ready,pdMS_TO_TICKS(OWNER_TICK_MS))==pdTRUE;
+        owner_tick();
+        if(!got) continue;
+        dl::image::img_t image={};image.data=job_pixels;
+        image.width=job_width;image.height=job_height;image.pix_type=dl::image::DL_IMAGE_PIX_TYPE_RGB565LE;
+        identify(image,job_faces);
+        job_busy.store(false);
+        /* Recognition is long; let IDLE1 feed the task watchdog. */
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+/* Face detection only (vision_task): returns the face count straight away
+ * and passes the frame to owner_task if it is free.
+ */
+extern "C" int owner_face_process(const uint16_t *pixels,uint16_t width,uint16_t height)
+{
+    if(!ready) return -1;
+    dl::image::img_t image={};image.data=const_cast<uint16_t *>(pixels);
+    image.width=width;image.height=height;image.pix_type=dl::image::DL_IMAGE_PIX_TYPE_RGB565LE;
+    auto &faces=detector->run(image);
+    const int face_count=(int)faces.size();
+    const uint32_t pixel_count=(uint32_t)width*(uint32_t)height;
+    if(!job_busy.load() && pixel_count<=OWNER_MAX_PIXELS) {
+        std::memcpy(job_pixels,pixels,pixel_count*2U);
+        job_width=width;job_height=height;
+        job_faces=faces;
+        job_busy.store(true);
+        xSemaphoreGive(job_ready);
+    }
     return face_count;
 }
