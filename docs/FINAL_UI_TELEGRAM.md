@@ -58,6 +58,8 @@ All fields are unsigned little-endian. Study time means confirmed time in this s
 
 The level rule is shared: level = 1 + total_xp / 60. The Pico build checks that its existing XP_PER_LEVEL agrees.
 
+NOTIFY_SUMMARY (0x14, FR26) carries the same 16 bytes when a session ends, for any reason: Hold A, 30 min away, 5 min unanswered in RETURNED, or a suspended session timing out. The snapshot is taken before the session totals are cleared. Its episode_id comes from the same counter as absence alerts (one past the last episode, or the flash sequence after the end-of-session save, whichever is higher), so it never repeats an absence ID and the XIAO's duplicate guard covers it. It goes through the same Pico queue and retry rules, and gets the same NOTIFY_STATUS replies. The XIAO sends it as text only, with no photo. Which slots hold summaries is kept in RAM only, so the saved receipt format is unchanged.
+
 NOTIFY_STATUS (0x24) has episode_id LE32 followed by one status byte:
 
 | Value | Meaning |
@@ -85,6 +87,18 @@ Pet level: 3
 
 Come back and tap LOCKINA to resume.
 Absence episode: 123
+
+Session summary (FR26), text only:
+
+LOCKINA: Session finished
+Nice work today.
+
+Study time this session: 32 min 15 sec
+XP earned this session: +32
+Pet XP: 152
+Pet level: 3
+
+Session summary: 124
 
 The wording stays valid if an offline alert arrives after the user returns. Retried requests use the original numbers. Photo capture starts when the XIAO processes the absence request. Capture can be delayed briefly by another camera operation. It is a fresh frame after that capture begins, not necessarily the precise millisecond the Pico confirmed absence. If the user is already away, an empty desk is expected.
 

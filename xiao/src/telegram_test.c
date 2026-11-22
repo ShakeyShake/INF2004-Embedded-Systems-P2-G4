@@ -66,6 +66,12 @@ static nvs_handle_t receipt_nvs;
 static bool receipt_ready,service_ready;
 static uint8_t *photos;
 static size_t photo_len[LL_ALERT_SLOTS];
+/* FR26: slot holds a session summary (text, summary caption). RAM only, so
+ * the saved receipt format is unchanged: after a reset only terminal
+ * receipts are loaded, and the Pico re-sends anything still to do with its
+ * message type.
+ */
+static bool summary_slot[LL_ALERT_SLOTS];
 static uint8_t request_id[LL_ALERT_SLOTS];
 static char *reply;
 static jsmntok_t *tokens;
@@ -255,7 +261,9 @@ static uint8_t upload(unsigned slot, bool photo, alert_diagnostic_t *diagnostic)
     diagnostic->photo_request = photo;
     ll_progress_t p=store.book.entry[slot].progress;
     char caption[512],url[256],head[1152];
-    if(!ll_progress_caption(caption,sizeof caption,&p,photo)) return LL_NOTIFY_FAILED;
+    bool made=summary_slot[slot] ? ll_summary_caption(caption,sizeof caption,&p)
+                                 : ll_progress_caption(caption,sizeof caption,&p,photo);
+    if(!made) return LL_NOTIFY_FAILED;
     int u=snprintf(url,sizeof url,"https://api.telegram.org/bot%s/%s",TELEGRAM_BOT_TOKEN,photo ? "sendPhoto" : "sendMessage");
     if(u<0 || (size_t)u>=sizeof url) return LL_NOTIFY_FAILED;
     const char *boundary="LOCKINA_6D41B72A";
@@ -412,7 +420,7 @@ static void alert_worker(void *arg)
         (void)esp_task_wdt_delete(NULL);
     }
 }
-uint8_t telegram_alert_submit(const ll_progress_t *p,uint8_t req)
+uint8_t telegram_alert_submit(const ll_progress_t *p,uint8_t req,bool summary)
 {
     if(!service_ready || !ledger_lock || !receipt_ready || xSemaphoreTake(ledger_lock,0)!=pdTRUE) return LL_NOTIFY_FAILED;
     int slot=ll_alert_find(&store.book,p->episode_id);
@@ -434,8 +442,10 @@ uint8_t telegram_alert_submit(const ll_progress_t *p,uint8_t req)
     ll_alert_retire(&store.book, index);
     store.book.entry[index]=(ll_alert_entry_t){true,*p,LL_NOTIFY_QUEUED,++store.book.order};
     request_id[index]=req;
+    summary_slot[index]=summary;
     if(!reuse) photo_len[index]=0U;
-    bool queued=xQueueSend(reuse ? send_q : photo_q,&index,0)==pdTRUE;
+    /* A summary has no photo: straight to the sender, as text. */
+    bool queued=xQueueSend((reuse || summary) ? send_q : photo_q,&index,0)==pdTRUE;
     if(!queued) store.book.entry[index].status=LL_NOTIFY_FAILED;
     xSemaphoreGive(ledger_lock);return queued ? LL_NOTIFY_QUEUED : LL_NOTIFY_FAILED;
 }
@@ -458,5 +468,5 @@ bool telegram_alert_start(void)
 }
 bool telegram_alert_enqueue(uint32_t episode_id)
 {
-    ll_progress_t p={episode_id,0U,0U,0U};return telegram_alert_submit(&p,0U)==LL_NOTIFY_QUEUED;
+    ll_progress_t p={episode_id,0U,0U,0U};return telegram_alert_submit(&p,0U,false)==LL_NOTIFY_QUEUED;
 }

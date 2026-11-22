@@ -56,6 +56,22 @@ static inline bool ll_progress_caption(char *out,size_t size,const ll_progress_t
         (unsigned long)p->episode_id);
     return n>=0 && (size_t)n<size;
 }
+/* FR26: the end-of-session message. Same snapshot as an absence alert; the
+ * episode field is a summary id from the same counter, so the XIAO's
+ * duplicate guard covers it too.
+ */
+static inline bool ll_summary_caption(char *out,size_t size,const ll_progress_t *p)
+{
+    int n=snprintf(out,size,
+        "LOCKINA: Session finished\nNice work today.\n\n"
+        "Study time this session: %lu min %lu sec\n"
+        "XP earned this session: +%lu\nPet XP: %lu\nPet level: %lu\n\n"
+        "Session summary: %lu",
+        (unsigned long)(p->session_study_s/60U),(unsigned long)(p->session_study_s%60U),
+        (unsigned long)p->session_xp,(unsigned long)p->total_xp,
+        (unsigned long)ll_pet_level(p->total_xp),(unsigned long)p->episode_id);
+    return n>=0 && (size_t)n<size;
+}
 /* Pure state helper. The XIAO caller serializes access with a mutex. */
 typedef struct { bool used; ll_progress_t progress; uint8_t status; uint32_t order; } ll_alert_entry_t;
 typedef struct {

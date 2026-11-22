@@ -43,6 +43,7 @@ typedef enum {
     LL_EXPR_REQ       = 0x11, /* reserved */
     LL_MOTION         = 0x12, /* payload: 1 = start, 0 = stop */
     LL_NOTIFY_ABSENCE = 0x13, /* 16-byte progress snapshot, lockina_progress.h */
+    LL_NOTIFY_SUMMARY = 0x14, /* same snapshot at session end (FR26), text only */
     /* XIAO -> Pico (Week 6) */
     LL_FACE           = 0x20, /* owner setup command: version, action */
     LL_IDENTITY       = 0x21, /* owner status: status, samples, enrolled, version */

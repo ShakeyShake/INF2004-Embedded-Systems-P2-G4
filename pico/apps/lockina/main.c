@@ -320,13 +320,17 @@ static struct {
     uint8_t failed_requests[NOTIFY_FAILURE_LIMIT];
     unsigned failed_count;
     ll_progress_t snapshot;
+    bool summary;                /* FR26 session summary, not an absence alert */
     ll_progress_t backlog[8];
+    bool backlog_summary[8];
     unsigned waiting;
 } notify;
 
-static void notify_begin(const ll_progress_t *snapshot, uint64_t now_us)
+static void notify_begin(const ll_progress_t *snapshot, bool summary,
+                         uint64_t now_us)
 {
     notify.snapshot = *snapshot;
+    notify.summary = summary;
     notify.episode = snapshot->episode_id;
     notify.pending = true;
     notify.next_try_us = now_us;
@@ -337,18 +341,39 @@ static void notify_begin(const ll_progress_t *snapshot, uint64_t now_us)
 static void notify_poll(uint64_t now_us)
 {
     if(!notify.pending && notify.waiting>0U) {
-        notify_begin(&notify.backlog[0], now_us);
+        notify_begin(&notify.backlog[0], notify.backlog_summary[0], now_us);
         --notify.waiting;
         memmove(notify.backlog,notify.backlog+1,notify.waiting*sizeof notify.backlog[0]);
+        memmove(notify.backlog_summary,notify.backlog_summary+1,
+                notify.waiting*sizeof notify.backlog_summary[0]);
     }
     if (!notify.pending || (now_us < notify.next_try_us) || !link_up()) {
         return;
     }
     notify.next_try_us = now_us + (NOTIFY_RETRY_MS * 1000ULL);
-    bool queued = link_request_notify_progress(&notify.snapshot);
+    bool queued = notify.summary
+        ? link_request_notify_summary(&notify.snapshot)
+        : link_request_notify_progress(&notify.snapshot);
     ++notify.tries;
-    printf("TELEGRAM request episode=%" PRIu32 " try=%" PRIu32 " queued=%d\n",
-           notify.episode, notify.tries, queued ? 1 : 0);
+    printf("TELEGRAM request episode=%" PRIu32 " kind=%s try=%" PRIu32
+           " queued=%d\n", notify.episode, notify.summary ? "summary" : "absence",
+           notify.tries, queued ? 1 : 0);
+}
+
+/* Queues an absence alert or a session summary; the newest waits behind any
+ * alert still being delivered.
+ */
+static void notify_add(const ll_progress_t *snapshot, bool summary,
+                       uint64_t now_us)
+{
+    if(!notify.pending) {
+        notify_begin(snapshot, summary, now_us);
+    } else if(notify.waiting<8U) {
+        notify.backlog_summary[notify.waiting]=summary;
+        notify.backlog[notify.waiting++]=*snapshot;
+    } else {
+        puts("TELEGRAM: offline backlog full, newest alert not stored");
+    }
 }
 
 /* ------------------------------------------------------------ presence */
@@ -421,13 +446,7 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
         uint32_t seq=persist_stats().newest_seq;
         if(seq>session.episode) session.episode=seq;
         ll_progress_t snapshot={session.episode,(uint32_t)(xp.session_us/1000000U),xp.xp,xp.session_xp};
-        if(!notify.pending) {
-            notify_begin(&snapshot, now_us);
-        } else if(notify.waiting<8U) {
-            notify.backlog[notify.waiting++]=snapshot;
-        } else {
-            puts("TELEGRAM: offline backlog full, newest alert not stored");
-        }
+        notify_add(&snapshot, false, now_us);
     }
     if ((actions & SESSION_ACT_RETURN_PROMPT) != 0U) {
         (void)reactions_play(REACT_RETURN_PROMPT);
@@ -443,8 +462,19 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
         feedback_play(TONE_ERROR);
     }
     if ((actions & SESSION_ACT_END) != 0U) {
+        /* FR26: snapshot before xp_session_end clears the session totals. */
+        ll_progress_t summary={0U,(uint32_t)(xp.session_us/1000000U),xp.xp,xp.session_xp};
         xp_session_end(&xp);
         save(PERSIST_REASON_IDLE_END);
+        /* Same counter as absence alerts: one past the last episode, or the
+         * flash sequence after the save just made, whichever is higher, so a
+         * summary id is never reused, even after a reboot.
+         */
+        ++session.episode;
+        uint32_t seq=persist_stats().newest_seq;
+        if(seq>session.episode) session.episode=seq;
+        summary.episode_id=session.episode;
+        notify_add(&summary, true, now_us);
         uint32_t erased = persist_idle_maintenance();
         persist_stats_t st = persist_stats();
         printf("IDLE_END maintenance erased=%" PRIu32 " erase_us=%" PRIu32

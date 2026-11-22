@@ -59,6 +59,8 @@ bool link_send_motion(bool start);
 uint8_t link_request_capture(void);
 bool link_request_notify_absence(uint32_t episode_id);
 bool link_request_notify_progress(const ll_progress_t *progress);
+/* FR26: end-of-session summary, same snapshot and NOTIFY_STATUS replies. */
+bool link_request_notify_summary(const ll_progress_t *progress);
 bool link_face_command(uint8_t command);
 typedef struct { uint8_t status, samples; bool enrolled; uint64_t at_us; } link_identity_t;
 link_identity_t link_identity(void);

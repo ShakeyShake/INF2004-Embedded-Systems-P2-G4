@@ -20,6 +20,14 @@ int main(void)
     assert(!ll_progress_caption(caption,8,&p,true));
     ll_progress_t max={UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX};
     assert(ll_progress_caption(caption,sizeof caption,&max,false));
+    /* FR26 summary: time, XP gained, total XP and level. */
+    assert(ll_summary_caption(caption,sizeof caption,&p));
+    assert(strstr(caption,"Session finished") && strstr(caption,"32 min 15 sec"));
+    assert(strstr(caption,"+32") && strstr(caption,"Pet XP: 152") && strstr(caption,"Pet level: 3"));
+    assert(!strstr(caption,"stepped away"));
+    assert(ll_summary_caption(caption,sizeof caption,&max));
+    assert(!ll_summary_caption(caption,8,&p));
+    assert(ll_type_needs_ack(LL_NOTIFY_SUMMARY));
     ll_alert_book_t book={0};assert(ll_alert_find(&book,1)==-1 && ll_alert_slot(&book)==0);
     for(unsigned i=0;i<LL_ALERT_SLOTS;i++) {
         book.entry[i]=(ll_alert_entry_t){true,{i+1U,0,0,0},LL_NOTIFY_QUEUED,i};

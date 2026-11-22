@@ -237,14 +237,22 @@ uint8_t link_request_capture(void)
     return req;
 }
 
-bool link_request_notify_progress(const ll_progress_t *progress)
+static bool send_progress(uint8_t type,const ll_progress_t *progress)
 {
     uint8_t payload[LL_PROGRESS_LEN];
     const uint8_t req=next_req_id;
     ll_progress_encode(payload,progress);
-    if(!ll_link_send(&ll,LL_NOTIFY_ABSENCE,req,payload,sizeof payload)) return false;
+    if(!ll_link_send(&ll,type,req,payload,sizeof payload)) return false;
     next_req_id=(uint8_t)(req==255U ? 1U : req+1U);
     return true;
+}
+bool link_request_notify_progress(const ll_progress_t *progress)
+{
+    return send_progress(LL_NOTIFY_ABSENCE,progress);
+}
+bool link_request_notify_summary(const ll_progress_t *progress)
+{
+    return send_progress(LL_NOTIFY_SUMMARY,progress);
 }
 bool link_request_notify_absence(uint32_t episode_id)
 {

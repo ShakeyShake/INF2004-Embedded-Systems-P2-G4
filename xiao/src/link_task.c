@@ -102,12 +102,14 @@ static void on_deliver(void *ctx, const ll_frame_t *frame)
             xEventGroupSetBits(motion_bits, STILL_BIT);
         }
         break;
-    case LL_NOTIFY_ABSENCE: {
+    case LL_NOTIFY_ABSENCE:
+    case LL_NOTIFY_SUMMARY: {  /* FR5 alert, or FR26 end-of-session summary */
         ll_progress_t progress;
         if(!ll_progress_decode(&progress,frame->payload,frame->len) || frame->req_id==0U) {
             puts("LINK: invalid progress request, flash both boards from the same package");break;
         }
-        uint8_t status=telegram_alert_submit(&progress,frame->req_id);
+        uint8_t status=telegram_alert_submit(&progress,frame->req_id,
+                                             frame->type==LL_NOTIFY_SUMMARY);
         (void)send_notify_status(progress.episode_id,frame->req_id,status);
         break;
     }

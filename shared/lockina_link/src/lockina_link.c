@@ -122,6 +122,7 @@ bool ll_type_needs_ack(uint8_t type)
     case LL_MODE_REQ:
     case LL_MOTION:
     case LL_NOTIFY_ABSENCE:
+    case LL_NOTIFY_SUMMARY:
     case LL_FACE:
     case LL_IDENTITY:
     case LL_NOTIFY_STATUS:
@@ -143,6 +144,7 @@ const char *ll_type_name(uint8_t type)
     case LL_EXPR_REQ:       return "EXPR_REQ";
     case LL_MOTION:         return "MOTION";
     case LL_NOTIFY_ABSENCE: return "NOTIFY_ABSENCE";
+    case LL_NOTIFY_SUMMARY: return "NOTIFY_SUMMARY";
     case LL_FACE:           return "FACE";
     case LL_IDENTITY:       return "IDENTITY";
     case LL_EXPRESSION:     return "EXPRESSION";
