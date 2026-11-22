@@ -235,11 +235,12 @@
 /* 500 since 2026-11-13: with the radar on the head, hands and arms at
  * the desk read as a target 35-45 cm away with no usable angle.
  */
-/* 350 since 2026-11-22 (seat1.log): seated at the real desk distance
- * she reads 41-60 cm, so 500 dropped her - typing and leaning left never
- * reached the tracker. 350 still cuts most hands on the desk
+/* 250 since 2026-11-22 (seat1 + live_seat1 sweep, cost 303 -> 118):
+ * seated close she reads 25-60 cm, so 500 dropped her while typing or
+ * leaning. hands on the desk caused no extra false moves at 250 in
+ * either recording - 300 or 350 lost her on the far-right shift
  */
-#define MIN_RANGE_MM             350
+#define MIN_RANGE_MM             250
 /* 1200 since 2026-11-18 (was 2500): a person moving 1.8 m away pulled
  * the head 41 deg off a seated user (test3_hour2.log 15:16:49). The
  * seated user reads 0.5-0.7 m with the radar upright.
@@ -253,7 +254,7 @@
 /* 400 since 2026-11-18 (was 700): more responsive after the radar was
  * remounted upright; 2 windows = about 0.8 s after the person stops.
  */
-#define TRACK_PERIOD_MS          700U   /* 700 since 2026-11-22, seat1 sweep */
+#define TRACK_PERIOD_MS          400U
 #define TRACK_MIN_SAMPLES        4U
 /* A new direction must show in this many decisions in a row (about 1 s)
  * so a brief lean the other way is ignored.
@@ -270,7 +271,7 @@
  * of blanking each. If the head now steps on to a limit after a move,
  * put it back to 1000.
  */
-#define SETTLE_MS                1000U  /* 1000 since 2026-11-22, seat1 sweep */
+#define SETTLE_MS                700U
 /* Radar on the head: follow only targets seen moving (tracker.h). On
  * 2026-11-13 every head move left a still target on screen about 1 m
  * away at the same angle from the radar, with nobody in the room.
@@ -278,7 +279,7 @@
  */
 /* 0 since 2026-11-22: seated close, the radar reads her at 0-8 cm/s, so
  * arming never fired and the head froze after the first move (seat1
- * sweep: any arm >= 1000 ms cost 166, off 43). still-ghost guard is now
+ * sweep: any arm >= 1000 ms cost 166, off 43, held on live_seat1). still-ghost guard is now
  * nearest-target-wins - she sits nearer than the 1 m ghost
  */
 #define TRACK_MOTION_ARM_MS      0U
@@ -289,7 +290,7 @@
  */
 #define TRACK_FAST_OFFSET_DDEG   0     /* off - moved on arm swings */
 #define TRACK_MAX_SPREAD_DDEG    0     /* off - desk range is always wide */
-#define TRACK_GATE_DDEG          0     /* off since 2026-11-22 - no help in the seat1 sweep */
+#define TRACK_GATE_DDEG          0     /* off since 2026-11-22 - no help in either seated sweep */
 #define TRACK_LOCK_MS            1500U /* gate drops after 1.5 s with nobody inside it */
 /* 0 (off) since 2026-11-18, was 30: with the radar upright a seated
  * person's reading wobbles about +/-4 deg, so a 3 deg follow-up chased
@@ -303,7 +304,7 @@
 /* 90 since 2026-11-18 (was 130, tuned with the radar on its side, when
  * height changes read as sideways wander): about 7 deg at a 70 cm seat.
  */
-#define TRACK_DEADBAND_MM        130   /* 130 since 2026-11-22, seat1 sweep - 90 stepped on fidgets */
+#define TRACK_DEADBAND_MM        130   /* 130 since 2026-11-22, seated sweeps - 90 stepped on fidgets */
 #define TRACK_DEADBAND_MIN_DDEG  50    /* floor for it when far away */
 #define RETURN_CENTRE_MS         10000U
 /* Off with motion arming: a student sitting still is not "gone". */
