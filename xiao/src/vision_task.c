@@ -13,6 +13,7 @@
  */
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 #include "esp_camera.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -21,8 +22,10 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "app.h"
+#include "camera_access.h"
 #include "lockina_link.h"
 #include "person_model.h"
+#include "owner_face.h"
 
 #define VISION_TASK_PRIORITY 2
 #define VISION_STACK         12288
@@ -42,6 +45,7 @@ QueueHandle_t presence_q;
 static presence_t state;
 static SemaphoreHandle_t state_lock;
 static uint16_t *frame_buf;   /* PSRAM, VISION_MAX_W x VISION_MAX_H */
+static uint8_t *expression_jpeg; /* Private copy for same-frame expression inference. */
 
 presence_t presence_get(void)
 {
@@ -63,14 +67,10 @@ static void publish(const presence_t *next)
     (void)xQueueOverwrite(presence_q, next);
 }
 
-/* Decodes the newest frame into frame_buf. Returns false to skip.
- * On true the caller owns *out and must esp_camera_fb_return it - the
- * expression step re-decodes the same JPEG at full size first.
- */
-static bool grab_frame(uint16_t *width, uint16_t *height, camera_fb_t **out)
+/* Decodes the newest frame into frame_buf. Returns false to skip. */
+static bool grab_frame(uint16_t *width, uint16_t *height, size_t *expression_length)
 {
-    camera_fb_t *fb = esp_camera_fb_get();
-    *out = NULL;
+    camera_fb_t *fb = camera_frame_take(250U);
     if (fb == NULL) {
         return false;
     }
@@ -80,14 +80,12 @@ static bool grab_frame(uint16_t *width, uint16_t *height, camera_fb_t **out)
         && (w <= VISION_MAX_W) && (h <= VISION_MAX_H)
         && jpeg_decode_rgb565(fb->buf, fb->len, frame_buf, JPG_SCALE_2X,
                               DECODE_WAIT_MS);
-    /* The frame buffer goes back every cycle (Week 6 rule) - on success
-     * the caller returns it after the expression step.
-     */
-    if (!ok) {
-        esp_camera_fb_return(fb);
-    } else {
-        *out = fb;
+    if (ok && expression_jpeg && fb->len <= LAST_CAPTURE_BYTES) {
+        memcpy(expression_jpeg, fb->buf, fb->len);
+        *expression_length = fb->len;
     }
+    /* Return the driver's buffer before inference. */
+    camera_frame_put(fb);
     *width = (uint16_t)w;
     *height = (uint16_t)h;
     return ok;
@@ -138,8 +136,13 @@ static void vision_task(void *arg)
     printf("VISION: person model loaded in %lld ms, PSRAM free %u\n",
            (long long)((esp_timer_get_time() - t0) / 1000),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    expression_init();
 
+    if(!owner_face_init()) puts("IDENTITY: unavailable, generic greeting remains enabled");
+    if (expression_jpeg) {
+        expression_init();
+    } else {
+        puts("VISION: expression JPEG buffer unavailable");
+    }
     presence_t p = {0};
     p.centre_x = (uint8_t)LL_PRESENCE_NO_BOX;
     p.since_us = esp_timer_get_time();
@@ -148,7 +151,14 @@ static void vision_task(void *arg)
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(VISION_PERIOD_MS));
+        if (xTaskDelayUntil(&wake, pdMS_TO_TICKS(VISION_PERIOD_MS)) == pdFALSE) {
+            /* The cycle overran the period, so DelayUntil did not block and
+             * IDLE1 could starve the task watchdog. Owner recognition now runs
+             * in its own task (FR10), so this should not happen; kept as a
+             * guard. Block briefly so IDLE1 runs, then re-anchor. */
+            vTaskDelay(pdMS_TO_TICKS(10));
+            wake = xTaskGetTickCount();
+        }
 
         uint16_t width = 0U;
         uint16_t height = 0U;
@@ -157,8 +167,8 @@ static void vision_task(void *arg)
             continue;
         }
         t0 = esp_timer_get_time();
-        camera_fb_t *fb = NULL;
-        if (!grab_frame(&width, &height, &fb)) {
+        size_t expression_length = 0U;
+        if (!grab_frame(&width, &height, &expression_length)) {
             ++p.skipped;
             continue;
         }
@@ -166,21 +176,17 @@ static void vision_task(void *arg)
         int found = person_model_detect(frame_buf, width, height, boxes,
                                         MAX_BOXES);
         if (found < 0) {
-            esp_camera_fb_return(fb);
             ++p.skipped;
             continue;
         }
-        /* same frame, before it goes back. a missed person still gets the
-         * face check - the face detector catches close-up faces the person
-         * detector misses
-         */
-        expression_process(fb->buf, fb->len, frame_buf, width, height);
-        esp_camera_fb_return(fb);
+        int faces=owner_face_process(frame_buf,width,height);
         p.last_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
         ++p.frames;
         describe(&p, boxes, found, width, height);
 
-        if (found > 0) {
+        /* Faces supplement body detection at close desk distance. */
+        if(found==0 && faces>0) p.people=(uint8_t)(faces>(int)LL_PRESENCE_MAX_PEOPLE ? (int)LL_PRESENCE_MAX_PEOPLE : faces);
+        if (found > 0 || faces > 0) {
             ++hits;
             misses = 0U;
         } else {
@@ -205,6 +211,8 @@ static void vision_task(void *arg)
             p.since_us = now;
         }
         publish(&p);
+        expression_process(expression_length ? expression_jpeg : NULL,
+                           expression_length, frame_buf, width, height);
 
 #if VISION_LOG_EVERY_FRAME
         if (p.boxes > 0U) {
@@ -213,7 +221,7 @@ static void vision_task(void *arg)
                    p.height, p.box[0][0], p.box[0][1], p.box[0][2],
                    p.box[0][3], p.last_ms, p.present ? 1 : 0);
         } else {
-            printf("SEEN: nobody (%" PRIu32 " ms) present=%d\n", p.last_ms,
+            printf("SEEN: no body box (%" PRIu32 " ms) present=%d\n", p.last_ms,
                    p.present ? 1 : 0);
         }
 #endif
@@ -237,6 +245,7 @@ void vision_start(void)
         printf("VISION: out of memory, detection off\n");
         return;
     }
+    expression_jpeg = heap_caps_malloc(LAST_CAPTURE_BYTES, MALLOC_CAP_SPIRAM);
     state.centre_x = (uint8_t)LL_PRESENCE_NO_BOX;
     /* Core 1 with the camera task; Wi-Fi stays alone on core 0. */
     xTaskCreatePinnedToCore(vision_task, "vision", VISION_STACK, NULL,

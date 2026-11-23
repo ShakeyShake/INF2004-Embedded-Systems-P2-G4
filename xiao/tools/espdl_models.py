@@ -13,7 +13,7 @@ import subprocess
 
 Import("env")  # noqa: F821  (provided by PlatformIO)
 
-MODEL_SOURCES = ["pedestrian_detect.espdl.S", "human_face_detect.espdl.S"]
+MODEL_SOURCES = ["pedestrian_detect.espdl.S", "human_face_detect.espdl.S", "human_face_feat.espdl.S"]
 
 build_dir = env.subst("$BUILD_DIR")  # noqa: F821
 ninja_dir = env.PioPlatform().get_package_dir("tool-ninja")  # noqa: F821

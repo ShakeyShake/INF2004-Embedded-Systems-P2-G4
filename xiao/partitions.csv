@@ -1,7 +1,8 @@
 # LOCKINA XIAO (8 MB flash). The app holds the person-detector model
-# (about 430 KB in flash rodata) plus esp-dl, too big for the stock
-# 1.5 MB "single app large" layout, so the factory app gets 4 MB.
+# and face models plus ESP-DL and HTTPS, so the factory app gets 6 MB.
+# Owner features have a separate 256 KB SPIFFS partition.
 # Name,   Type, SubType, Offset,  Size, Flags
 nvs,      data, nvs,     ,        0x6000,
 phy_init, data, phy,     ,        0x1000,
-factory,  app,  factory, ,        4M,
+factory,  app,  factory, ,        6M,
+faces,    data, spiffs,  ,        256K,

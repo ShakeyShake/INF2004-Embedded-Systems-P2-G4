@@ -49,11 +49,14 @@ $tests = @(
                    'pico/components/persist/src/persist_log.c',
                    'pico/components/reactions/src/reaction_player.c',
                    'pico/components/motion/src/motion_player.c');
-       Include = @('pico/include',
+       Include = @('shared/lockina_link/include', 'pico/include',
                    'pico/components/xp/include',
                    'pico/components/persist/include',
                    'pico/components/reactions/include',
                    'pico/components/motion/include') }
+    @{ Name = 'test_progress';
+       Sources = @('shared/lockina_link/tests/test_progress.c', 'shared/lockina_link/src/lockina_link.c');
+       Include = 'shared/lockina_link/include' }
     @{ Name = 'test_expr_preproc';
        Sources = @('shared/expr_preproc/tests/test_expr_preproc.c',
                    'shared/expr_preproc/src/expr_preproc.c');

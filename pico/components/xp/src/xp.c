@@ -2,6 +2,8 @@
 
 #include "lockina_config.h"
 #include "xp.h"
+#include "lockina_progress.h"
+_Static_assert(XP_PER_LEVEL == LL_XP_PER_LEVEL, "Pico and XIAO level rules differ");
 
 void xp_init(xp_state_t *state, uint32_t xp, uint32_t total_study_s,
              uint32_t sessions)

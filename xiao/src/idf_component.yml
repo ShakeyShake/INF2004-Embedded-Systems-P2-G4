@@ -3,5 +3,4 @@ dependencies:
   espressif/jsmn: "1.2.0"
   # Person detector for vision_task (pulls in espressif/esp-dl).
   espressif/pedestrian_detect: "~0.3.3"
-  # Face finder for the expression model (expression.c). Same esp-dl 3.3.x.
-  espressif/human_face_detect: "~0.5.2"
+  espressif/human_face_recognition: "0.3.3"

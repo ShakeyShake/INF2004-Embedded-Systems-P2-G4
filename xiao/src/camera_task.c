@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "app.h"
+#include "camera_access.h"
 #include "lockina_link.h"
 
 #define CAMERA_TASK_PRIORITY 5
@@ -106,7 +107,7 @@ static void handle(uint8_t req_id)
     camera_fb_t *fb = NULL;
     unsigned int dropped = 0U;
     for (unsigned int tries = 0U; tries < FRESH_FRAME_TRIES; ++tries) {
-        fb = esp_camera_fb_get();
+        fb = camera_frame_take(250U);
         if (fb == NULL) {
             break;
         }
@@ -115,7 +116,7 @@ static void handle(uint8_t req_id)
         if (frame_us >= after_us) {
             break;
         }
-        esp_camera_fb_return(fb);
+        camera_frame_put(fb);
         fb = NULL;
         ++dropped;
     }
@@ -141,7 +142,7 @@ static void handle(uint8_t req_id)
     if (status == LL_CAPTURE_OK) {
         make_thumb(req_id, fb);
     }
-    esp_camera_fb_return(fb);
+    camera_frame_put(fb);
     printf("CAPTURE req %u: status %u, %lu bytes, %lld ms, %u old frames "
            "dropped%s\n", req_id, status, (unsigned long)bytes,
            (long long)took_ms, dropped,
@@ -188,6 +189,19 @@ bool last_capture_get(const uint8_t **data, size_t *length,
 void last_capture_put(void)
 {
     xSemaphoreGive(last_lock);
+}
+
+bool last_capture_store(const uint8_t *jpeg, size_t length)
+{
+    if ((jpeg == NULL) || (length == 0U) || (length > LAST_CAPTURE_BYTES)
+        || (last_buf == NULL) || (last_lock == NULL)
+        || (xSemaphoreTake(last_lock, pdMS_TO_TICKS(1000)) != pdTRUE)) {
+        return false;
+    }
+    memcpy(last_buf, jpeg, length);
+    last_len = length;
+    xSemaphoreGive(last_lock);
+    return true;
 }
 
 void camera_start(void)

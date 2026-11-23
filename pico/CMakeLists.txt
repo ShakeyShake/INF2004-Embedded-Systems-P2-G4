@@ -124,6 +124,7 @@ target_include_directories(lockina_reactions_demo PRIVATE ${LOCKINA_ROOT}/apps/b
 foreach(lockina_variant lockina_main lockina_main_fast)
     lockina_add_app(${lockina_variant}
         ${LOCKINA_ROOT}/apps/lockina/main.c
+        ${LOCKINA_ROOT}/apps/lockina/final_art.c
         ${LOCKINA_ROOT}/apps/base_demo/tracker.c
     )
     # tracker (base demo), artwork (ui preview, reactions demo)

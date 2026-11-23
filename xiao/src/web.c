@@ -1,15 +1,18 @@
 /* Web pages, from Belle's camera test: / (live view), /capture (one new
- * photo), :81/stream (MJPEG), plus /last.jpg (the last photo the Pico
- * asked for).
+ * photo), :81/stream (MJPEG), plus /last.jpg (the last absence-alert
+ * photo, or the last one a test app asked for).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_camera.h"
-#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "app.h"
+#include "camera_access.h"
 
 #define BOUNDARY "frame"
 
@@ -29,7 +32,7 @@ static esp_err_t index_handler(httpd_req_t *req)
         "<div id=w><img id=s><canvas id=c></canvas></div>"
         "<p id=i></p>"
         "<p><a href='/capture'>Take photo</a> | "
-        "<a href='/last.jpg'>Last photo from the Pico</a> | "
+        "<a href='/last.jpg'>Last alert photo</a> | "
         "<a href='/presence'>Presence (JSON)</a> | "
         "<a href='/expr'>Expressions</a></p>"
         "<script>s.src=location.protocol+'//'+location.hostname+':81/stream';"
@@ -55,26 +58,26 @@ static esp_err_t index_handler(httpd_req_t *req)
 /* "/capture" : one JPEG photo */
 static esp_err_t capture_handler(httpd_req_t *req)
 {
-    camera_fb_t *fb = esp_camera_fb_get();
-    if (!fb) {
-        httpd_resp_send_500(req);
-        return ESP_FAIL;
+    uint8_t *jpeg=heap_caps_malloc(LAST_CAPTURE_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    size_t length=0;
+    if(!jpeg || !camera_snapshot(jpeg,LAST_CAPTURE_BYTES,&length)) {
+        free(jpeg);httpd_resp_send_500(req);return ESP_FAIL;
     }
-    httpd_resp_set_type(req, "image/jpeg");
-    httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=capture.jpg");
-    esp_err_t res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
-    esp_camera_fb_return(fb);
-    return res;
+    httpd_resp_set_type(req,"image/jpeg");
+    esp_err_t result=httpd_resp_send(req,(const char *)jpeg,(ssize_t)length);
+    free(jpeg);return result;
 }
 
-/* "/last.jpg" : the last photo taken for a Pico CAPTURE_REQ */
+/* "/last.jpg" : the last photo the system took - the absence alert photo,
+ * or a Pico CAPTURE_REQ in the test apps
+ */
 static esp_err_t last_handler(httpd_req_t *req)
 {
     const uint8_t *data = NULL;
     size_t length = 0U;
     if (!last_capture_get(&data, &length, 2000U)) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND,
-                            "No photo yet: touch the sensor first");
+                            "No photo yet: one is taken when an absence alert is sent");
         return ESP_FAIL;
     }
     httpd_resp_set_type(req, "image/jpeg");
@@ -275,26 +278,25 @@ static esp_err_t expr_crop_handler(httpd_req_t *req)
 static esp_err_t stream_handler(httpd_req_t *req)
 {
     char hdr[128];
-    esp_err_t res = httpd_resp_set_type(req, "multipart/x-mixed-replace;boundary=" BOUNDARY);
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-
-    while (res == ESP_OK) {
-        camera_fb_t *fb = esp_camera_fb_get();
-        if (!fb) {
-            printf("Stream: capture failed\n");
-            res = ESP_FAIL;
-            break;
-        }
-        int n = snprintf(hdr, sizeof hdr,
-                         "\r\n--" BOUNDARY "\r\nContent-Type: image/jpeg\r\n"
-                         "Content-Length: %u\r\n\r\n", (unsigned)fb->len);
-        res = httpd_resp_send_chunk(req, hdr, n);
-        if (res == ESP_OK) {
-            res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
-        }
-        esp_camera_fb_return(fb);
+    uint8_t *copy=heap_caps_malloc(LAST_CAPTURE_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!copy) { httpd_resp_send_500(req);return ESP_ERR_NO_MEM; }
+    esp_err_t res=httpd_resp_set_type(req,"multipart/x-mixed-replace;boundary=" BOUNDARY);
+    httpd_resp_set_hdr(req,"Access-Control-Allow-Origin","*");
+    while(res==ESP_OK) {
+        /* Slow browsers never retain the camera driver's frame buffers. */
+        camera_fb_t *fb=camera_frame_take(250U);
+        if(!fb) { vTaskDelay(pdMS_TO_TICKS(20));continue; }
+        size_t length=fb->len;
+        bool fits=length<=LAST_CAPTURE_BYTES;
+        if(fits) memcpy(copy,fb->buf,length);
+        camera_frame_put(fb);
+        if(!fits) { res=ESP_FAIL;break; }
+        int n=snprintf(hdr,sizeof hdr,"\r\n--" BOUNDARY "\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",(unsigned)length);
+        res=httpd_resp_send_chunk(req,hdr,n);
+        if(res==ESP_OK) res=httpd_resp_send_chunk(req,(const char *)copy,(ssize_t)length);
+        vTaskDelay(pdMS_TO_TICKS(40));
     }
-    return res;
+    free(copy);return res;
 }
 
 /* Two servers so the endless stream on :81 doesn't block the page on :80 */
