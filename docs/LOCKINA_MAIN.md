@@ -3,7 +3,7 @@
 > Final UI and Telegram additions: see [FINAL_UI_TELEGRAM.md](FINAL_UI_TELEGRAM.md) and [FINAL_HARDWARE_TESTS.md](FINAL_HARDWARE_TESTS.md). Those changes require fresh device testing.
 
 Owner: Shi Qi (session control and integration). Firmware: `lockina_main`
-(real time) and `lockina_main_fast` (time x60, for testing). The XIAO
+(real time) and `lockina_main_fast` (time x15, for testing). The XIAO
 runs Belle's firmware from `xiao/`.
 
 This is the product firmware. The demo apps (`reactions`, `base`, `ui`,
@@ -29,6 +29,7 @@ Level-up and 30-minute pictures show for 4 s over the STUDYING screen.
 | Button A, hold 3 s | End the session |
 | Button B, press | Head back to centre |
 | Button B, hold 1 s | Radar tracking on / off |
+| Button B, hold 10 s (WAITING or ENDED only) | Demo reset: XP, level, study time and sessions back to 0. Ignored if B was held at boot |
 | Hand moving left or right near the gesture sensor | Head turns a 15 deg step that way, then the radar refines it |
 | Wave or hover over the gesture sensor | Happy reaction (Plan B, FR25) |
 
@@ -78,8 +79,9 @@ macOS / Linux: `scripts/build.sh main` or `scripts/build.sh main-fast`.
 Output: `build-integration/lockina_main.uf2` (about 1.1 MB; the flash log
 starts at 1.98 MB). Flash as in [INTEGRATION.md](INTEGRATION.md).
 
-`main-fast`: one second of study counts as one minute, and the 5 and
-30 minute time-outs take 5 and 30 seconds. The 10 s absence window stays
+`main-fast`: one second of study counts as 15 s, so the 30-minute cue comes every
+2 min and a level-up every 4 min; the 5 and 30 minute time-outs take 20 s and
+2 min. The 10 s absence window stays
 real.
 
 Telegram needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in

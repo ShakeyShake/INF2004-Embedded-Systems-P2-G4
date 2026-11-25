@@ -12,6 +12,11 @@
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "app.h"
+/* 0 = the /expr tuning page and its /expr.json, /expr/set and /expr/crop.bmp
+ * endpoints are off (anyone on the Wi-Fi could change the expression
+ * margins from it). The expression model itself still runs. 1 = back on.
+ */
+#define WEB_EXPR_PAGES 0
 #include "camera_access.h"
 
 #define BOUNDARY "frame"
@@ -33,8 +38,11 @@ static esp_err_t index_handler(httpd_req_t *req)
         "<p id=i></p>"
         "<p><a href='/capture'>Take photo</a> | "
         "<a href='/last.jpg'>Last alert photo</a> | "
-        "<a href='/presence'>Presence (JSON)</a> | "
-        "<a href='/expr'>Expressions</a></p>"
+        "<a href='/presence'>Presence (JSON)</a>"
+#if WEB_EXPR_PAGES
+        " | <a href='/expr'>Expressions</a>"
+#endif
+        "</p>"
         "<script>s.src=location.protocol+'//'+location.hostname+':81/stream';"
         /* Boxes are in % of the frame, so they scale with the image. */
         "function draw(d){const W=s.clientWidth,H=s.clientHeight;"
@@ -111,6 +119,7 @@ static esp_err_t presence_handler(httpd_req_t *req)
     return httpd_resp_send(req, json, n);
 }
 
+#if WEB_EXPR_PAGES
 /* ---- Expression tuning (Olivia Lam) ------------------------------------ */
 
 /* "/expr" : live label, the crop the model sees, sliders, accuracy test */
@@ -273,6 +282,7 @@ static esp_err_t expr_crop_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, (const char *)bmp, (ssize_t)size);
 }
+#endif /* WEB_EXPR_PAGES */
 
 /* "/stream" : MJPEG video, runs until the browser disconnects */
 static esp_err_t stream_handler(httpd_req_t *req)
@@ -321,6 +331,7 @@ void web_start(void)
         httpd_register_uri_handler(web, &last);
         httpd_uri_t presence = { .uri = "/presence", .method = HTTP_GET, .handler = presence_handler };
         httpd_register_uri_handler(web, &presence);
+#if WEB_EXPR_PAGES
         httpd_uri_t ep = { .uri = "/expr", .method = HTTP_GET, .handler = expr_page_handler };
         httpd_uri_t ej = { .uri = "/expr.json", .method = HTTP_GET, .handler = expr_json_handler };
         httpd_uri_t es = { .uri = "/expr/set", .method = HTTP_GET, .handler = expr_set_handler };
@@ -329,6 +340,7 @@ void web_start(void)
         httpd_register_uri_handler(web, &ej);
         httpd_register_uri_handler(web, &es);
         httpd_register_uri_handler(web, &ec);
+#endif
     }
 
     cfg.server_port = 81;

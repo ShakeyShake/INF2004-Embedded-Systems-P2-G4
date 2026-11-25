@@ -15,8 +15,9 @@
  *   B hold 1 s     radar tracking on / off
  *
  * Built twice: lockina_main (real time) and lockina_main_fast
- * (LOCKINA_TIME_SCALE 60: one second of study counts as a minute and the
- * 5 and 30 minute time-outs take 5 and 30 seconds, for testing). The
+ * (LOCKINA_TIME_SCALE 15: one second of study counts as 15 s, so the
+ * 30-minute cue comes every 2 min, a level-up every 4 min, and the 5 and
+ * 30 minute time-outs take 20 s and 2 min, for testing). The
  * 10 s absence window is always real time.
  *
  * One LOCKINA line per second on USB serial; STATE, SAVE, TRACK, GESTURE
@@ -65,6 +66,11 @@
 #define STATUS_PERIOD_US  1000000U
 #define LABEL_SHOW_US     2500000U
 #define B_HOLD_US         1000000U
+/* Demo XP reset: hold B this long in WAITING or ENDED. B never ends a
+ * session, and a hold already in progress at boot is ignored.
+ */
+#define B_RESET_HOLD_US   10000000U
+#define B_RESET_HINT_US   3000000U
 #define DIGIT_COLOUR      0x3808U   /* same maroon as the artwork outlines */
 #define XP_Y              175U
 #define LEVEL_Y           202U
@@ -142,6 +148,12 @@ static const uint16_t *state_image(const view_t *v)
     }
 }
 
+/* Times this session went AWAY. 0 at every session start, shown on the Ended
+ * screen. Separate from session.episode, which is the alerts' unique ID and
+ * must keep counting up (the XIAO's duplicate guard relies on it).
+ */
+static uint32_t session_aways;
+
 static void render(uint16_t *pixels,uint16_t y0,uint16_t rows,void *ctx)
 {
     const view_t *v=(const view_t *)ctx;
@@ -177,6 +189,15 @@ static void render(uint16_t *pixels,uint16_t y0,uint16_t rows,void *ctx)
         snprintf(text,sizeof text,"Level %" PRIu32,v->shown_level);
         centre_text(&strip,202,text,2,DIGIT_COLOUR);
         if(art) centre_text(&strip,7,"Studying",2,DIGIT_COLOUR);
+    }
+    if(v->state==SESSION_ENDED) {
+        /* Same panel position as the studying numbers. */
+        gfx_rect(&strip,33,173,174,55,0xFF79U);
+        char text[32];
+        snprintf(text,sizeof text,"XP %" PRIu32 "  Lv %" PRIu32,v->shown_xp,v->shown_level);
+        centre_text(&strip,179,text,strlen(text)>14U ? 1 : 2,DIGIT_COLOUR);
+        snprintf(text,sizeof text,"Away %" PRIu32 " time%s",session_aways,session_aways==1U ? "" : "s");
+        centre_text(&strip,202,text,strlen(text)>14U ? 1 : 2,DIGIT_COLOUR);
     }
     if(setup_mode!=SETUP_OFF) {
         gfx_fill(&strip,0xE63FU);
@@ -258,6 +279,43 @@ static void save(persist_reason_t reason)
            st.newest_seq, xp.xp, st.last_save_us, st.free_pages);
     if (!ok) {
         (void)reactions_play(REACT_ERROR);
+    }
+}
+
+static void refresh_numbers(void);
+
+/* B-hold demo reset state. b_seen_up starts false if B is held at boot, so a
+ * stuck B can never reset XP.
+ */
+static bool b_down, b_seen_up, b_reset_done, b_hint_shown;
+
+/* Demo only: XP, level, study time and session count back to 0. Settings
+ * and the save sequence (alert episode numbers) are kept.
+ */
+static void reset_progress(uint64_t now_us)
+{
+    xp_init(&xp, 0U, 0U, 0U);
+    save(PERSIST_REASON_MANUAL);
+    refresh_numbers();
+    show_label("XP reset to 0", now_us);
+    redraw();
+    puts("XP_RESET by button B hold");
+}
+
+/* Called every loop: fires the reset once B has been held long enough. */
+static void poll_b_reset(uint64_t now_us, uint64_t b_down_us)
+{
+    bool idle = (session.state == SESSION_WAITING) || (session.state == SESSION_ENDED);
+    if (!b_down || b_reset_done || !idle || (setup_mode != SETUP_OFF)) {
+        return;
+    }
+    uint64_t held = now_us - b_down_us;
+    if (held >= B_RESET_HOLD_US) {
+        b_reset_done = true;
+        reset_progress(now_us);
+    } else if (!b_hint_shown && (held >= B_RESET_HINT_US)) {
+        b_hint_shown = true;
+        show_label("Keep holding B to reset XP", now_us);
     }
 }
 
@@ -434,10 +492,12 @@ static void apply_actions(uint32_t actions, uint64_t now_us)
 {
     if ((actions & SESSION_ACT_START) != 0U) {
         xp_session_start(&xp);
+        session_aways = 0U;
         view.expr = EXPR_NEUTRAL;
         (void)reactions_play(REACT_GREET);
     }
     if ((actions & SESSION_ACT_AWAY) != 0U) {
+        ++session_aways;
         (void)reactions_play(REACT_AWAY);
         save(PERSIST_REASON_AWAY);
     }
@@ -618,10 +678,23 @@ static void handle_event(const event_t *ev, uint64_t now_us,
     case EV_BUTTON_PRESS:
         if (ev->arg == BUTTON_B) {
             *b_down_us = now_us;
+            b_down = b_seen_up;   /* a hold from boot never counts */
+            b_reset_done = false;
+            b_hint_shown = false;
         }
         break;
     case EV_BUTTON_RELEASE:
         if (ev->arg != BUTTON_B) {
+            break;
+        }
+        b_down = false;
+        b_seen_up = true;
+        if (b_reset_done || b_hint_shown) {
+            /* The hold was for the XP reset (done or let go early), not a
+             * short press: don't also open Owner setup or move the head.
+             */
+            b_reset_done = false;
+            b_hint_shown = false;
             break;
         }
         if(session.state==SESSION_WAITING || session.state==SESSION_ENDED) {
@@ -728,6 +801,7 @@ int main(void)
 
     touch_init();
     buttons_init();
+    b_seen_up = !buttons_level(BUTTON_B);
     radar_init();
     link_init();
     feedback_init();
@@ -921,6 +995,7 @@ int main(void)
             display_invalidate_rows(100U,20U);
             if(now_us>=setup_deadline) { (void)link_face_command(LL_FACE_CANCEL);setup_mode=SETUP_MENU;redraw(); }
         }
+        poll_b_reset(now_us, b_down_us);
         /* Screen time-outs. */
         if ((view.banner != NULL) && (now_us >= banner_until_us)) {
             view.banner = NULL;

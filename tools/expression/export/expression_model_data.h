@@ -17,13 +17,13 @@ typedef enum {
 #define EXPR_OUTPUT_ZERO     (-16)
 #define EXPR_EQUALIZE        (1)   /* expr_equalize() the 96x96 crop first - trained that way */
 #define EXPR_NEUTRAL_INDEX   (1U)
-/* retrained 2026-11-22 with 2 sessions of xiao crops (tools/expression/train_xiao.py).
+/* retrained 2026-11-24 on 1650 xiao crops at the demo location (camera + laptop poses, demo2 run). margins 8/8 favour catching expressions.
  * per class: must beat neutral by this many output steps, else the answer is neutral.
  * the live test page's "save as default" rewrites these lines
  */
-#define EXPR_MARGIN_HAPPY    (32)
+#define EXPR_MARGIN_HAPPY    (8)
 #define EXPR_MARGIN_NEUTRAL  (0)
-#define EXPR_MARGIN_UPSET    (16)
+#define EXPR_MARGIN_UPSET    (8)
 
 extern const uint8_t g_expression_model[];
 extern const uint32_t g_expression_model_len;

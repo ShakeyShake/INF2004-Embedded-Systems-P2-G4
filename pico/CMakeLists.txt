@@ -134,7 +134,7 @@ foreach(lockina_variant lockina_main lockina_main_fast)
         ${LOCKINA_ROOT}/apps/reactions_demo
     )
 endforeach()
-target_compile_definitions(lockina_main_fast PRIVATE LOCKINA_TIME_SCALE=60U)
+target_compile_definitions(lockina_main_fast PRIVATE LOCKINA_TIME_SCALE=15U)
 
 # guided tracking test for sensitivity tuning, logs for tools/track_tune.py (Olivia Lam)
 lockina_add_app(lockina_track_tune

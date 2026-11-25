@@ -10,6 +10,7 @@ device == tflite to +/-1, so the model was the problem, not the port).
 
 laptop crops: 96x96 raw grey faces + labels (np.savez X=, y=), cut from
 ../lockina_expression_data the same way as section 3 of the notebook.
+pass `none` instead to train on xiao crops only (capture_xiao.py records them).
 xiao logs: CROP lines from EXPR_DUMP_CROPS 1, label from the file name.
 test set = 20% of the xiao crops - the camera that matters.
 writes export/expression_model.tflite + the margins in expression_model_data.h,
@@ -39,12 +40,17 @@ def xiao_crops(log):
     label = re.search(r"(happy|neutral|upset)", Path(log).name)
     if not label:
         sys.exit(f"{log}: name it xiao_<happy|neutral|upset>*.log")
-    out = []
+    out, seen = [], []
     for line in Path(log).read_text(errors="replace").splitlines():
         p = line.split()
         if len(p) == 3 and p[0] == "CROP" and len(p[2]) == N_PIX * 2:
             out.append(np.frombuffer(bytes.fromhex(p[2]), np.uint8).reshape(CROP_SIZE, CROP_SIZE))
-    return out, CLASSES.index(label.group(1))
+            seen.append(-1)
+        elif line.startswith("EXPR: face=1") and seen and seen[-1] < 0 and "label=" in line:
+            # what the model on the xiao called this crop when it was captured
+            name = line.split("label=")[1].split()[0]
+            seen[-1] = CLASSES.index(name) if name in CLASSES else -1
+    return out, CLASSES.index(label.group(1)), seen
 
 
 def tf_equalize(img):
@@ -98,20 +104,28 @@ def build_model():
 def main():
     tf.keras.utils.set_random_seed(SEED)
     rng = np.random.default_rng(SEED)
-    lap = np.load(sys.argv[1])
-    lx, ly = lap["X"], lap["y"]
-    xx, xy = [], []
-    for log in sys.argv[2:]:
-        crops, label = xiao_crops(log)
+    if sys.argv[1] == "none":
+        # xiao crops only - e.g. retraining at the demo location
+        lx = np.zeros((0, CROP_SIZE, CROP_SIZE), np.uint8)
+        ly = np.zeros(0, np.int64)
+    else:
+        lap = np.load(sys.argv[1])
+        lx, ly = lap["X"], lap["y"]
+    xx, xy, xs, src = [], [], [], []
+    for k, log in enumerate(sys.argv[2:]):
+        crops, label, seen = xiao_crops(log)
         print(f"{log}: {len(crops)} {CLASSES[label]} crops")
         xx += crops
         xy += [label] * len(crops)
-    xx, xy = np.array(xx), np.array(xy)
+        xs += seen
+        src += [k] * len(crops)
+    xx, xy, xs, src = np.array(xx), np.array(xy), np.array(xs), np.array(src)
 
     test = np.zeros(len(xy), bool)
-    for c in range(len(CLASSES)):
-        idx = np.flatnonzero(xy == c)
-        # last 20% of each log, not random - burst frames next to each other are near twins
+    for k in range(len(sys.argv) - 2):
+        idx = np.flatnonzero(src == k)
+        # last 20% of each log, not random - burst frames next to each other are
+        # near twins. per log, so every scenario (e.g. camera / laptop) is tested
         test[idx[int(len(idx) * 0.8):]] = True
     tr_x = np.concatenate([lx] + [xx[~test]] * XIAO_REPEAT)[..., None]
     tr_y = np.concatenate([ly] + [xy[~test]] * XIAO_REPEAT)
@@ -179,6 +193,16 @@ def main():
         row = [int(np.sum((te_y == i) & (pred == j))) for j in range(len(CLASSES))]
         print(f"  {c:8s} {row}")
     print(f"accuracy {np.mean(pred == te_y):.0%} on {len(te_y)} xiao crops")
+
+    # the model already on the xiao, on the same test crops (its labels from the log)
+    old = xs[test]
+    known = old >= 0
+    if known.any():
+        print(f"\ncurrent xiao model on the same test crops ({int(known.sum())} with a logged label)")
+        for i, c in enumerate(CLASSES):
+            row = [int(np.sum(known & (te_y == i) & (old == j))) for j in range(len(CLASSES))]
+            print(f"  {c:8s} {row}")
+        print(f"accuracy {np.mean(old[known] == te_y[known]):.0%}  - keep the new model only if it beats this")
 
     (HERE / "export" / "expression_model.tflite").write_bytes(tfl)
     write_margins(HERE / "export" / "expression_model_data.h", CLASSES, margins)
